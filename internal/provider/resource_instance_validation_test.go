@@ -1856,6 +1856,20 @@ func TestValidateKafkaInstanceConfiguration_UsageBasedMissingNodeCount(t *testin
 	}
 }
 
+func TestValidateKafkaInstanceConfiguration_UsageBasedDefersUnknownNodeCount(t *testing.T) {
+	plan := &models.KafkaInstanceResourceModel{
+		ComputeSpecs: &models.ComputeSpecsModel{
+			PricingMode:       types.StringValue("UsageBased"),
+			ReservedNodeCount: types.Int64Unknown(),
+			InstanceTypes:     types.ListValueMust(types.StringType, []attr.Value{types.StringValue("m5.xlarge")}),
+		},
+	}
+
+	if diags := validateInstanceContract(context.Background(), plan); diags.HasError() {
+		t.Fatalf("unknown reserved_node_count should be deferred until plan values are known: %v", diags)
+	}
+}
+
 func TestValidateKafkaInstanceConfiguration_UsageBasedNullNodeCountDoesNotUseState(t *testing.T) {
 	plan := &models.KafkaInstanceResourceModel{
 		ComputeSpecs: &models.ComputeSpecsModel{
@@ -1922,6 +1936,21 @@ func TestValidateKafkaInstanceConfiguration_UsageBasedMissingInstanceTypes(t *te
 	}
 	if !found {
 		t.Fatalf("expected error mentioning instance_types, got: %v", diags)
+	}
+}
+
+func TestValidateKafkaInstanceConfiguration_UsageBasedIAASDefersUnknownInstanceTypes(t *testing.T) {
+	plan := &models.KafkaInstanceResourceModel{
+		ComputeSpecs: &models.ComputeSpecsModel{
+			PricingMode:       types.StringValue("UsageBased"),
+			DeployType:        types.StringValue("IAAS"),
+			ReservedNodeCount: types.Int64Value(5),
+			InstanceTypes:     types.ListUnknown(types.StringType),
+		},
+	}
+
+	if diags := validateInstanceContract(context.Background(), plan); diags.HasError() {
+		t.Fatalf("unknown instance_types should be deferred until plan values are known: %v", diags)
 	}
 }
 
