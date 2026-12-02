@@ -142,6 +142,22 @@ func TestValidateConfigAcceptsUnknownNestedValues(t *testing.T) {
 	}
 }
 
+func TestValidateKafkaInstanceConfiguration_TableTopicDefersUnknownSchemaRegistry(t *testing.T) {
+	plan := &models.KafkaInstanceResourceModel{
+		Features: &models.FeaturesModel{
+			TableTopic: testTableTopicObject(t, &models.TableTopicModel{
+				Warehouse:   types.StringValue("warehouse-1"),
+				CatalogType: types.StringValue("s3Table"),
+			}),
+			SchemaRegistryEnabled: types.BoolUnknown(),
+		},
+	}
+
+	if diags := validateInstanceContract(context.Background(), plan); diags.HasError() {
+		t.Fatalf("unknown schema_registry_enabled should be deferred until plan values are known: %v", diags)
+	}
+}
+
 func TestValidateKafkaInstanceConfiguration_K8SValid(t *testing.T) {
 	plan := &models.KafkaInstanceResourceModel{
 		ComputeSpecs: &models.ComputeSpecsModel{
@@ -940,6 +956,21 @@ func TestValidateKafkaInstanceConfiguration_FSWALMissingFileSystem(t *testing.T)
 	}
 }
 
+func TestValidateKafkaInstanceConfiguration_FSWALDefersUnknownFileSystemParam(t *testing.T) {
+	plan := &models.KafkaInstanceResourceModel{
+		ComputeSpecs: &models.ComputeSpecsModel{
+			FileSystemParam: types.ObjectUnknown(models.FileSystemParamObjectType.AttrTypes),
+		},
+		Features: &models.FeaturesModel{
+			WalMode: types.StringValue("FSWAL"),
+		},
+	}
+
+	if diags := validateInstanceContract(context.Background(), plan); diags.HasError() {
+		t.Fatalf("unknown file_system_param should be deferred until plan values are known: %v", diags)
+	}
+}
+
 func TestValidateKafkaInstanceConfiguration_FileSystemWithoutFSWAL(t *testing.T) {
 	plan := &models.KafkaInstanceResourceModel{
 		ComputeSpecs: &models.ComputeSpecsModel{
@@ -977,6 +1008,26 @@ func TestValidateKafkaInstanceConfiguration_FileSystemWithoutFSWAL(t *testing.T)
 	}
 	if !found {
 		t.Fatalf("expected error about file_system_param only valid with FSWAL, got: %v", diags)
+	}
+}
+
+func TestValidateKafkaInstanceConfiguration_DefersUnknownWalMode(t *testing.T) {
+	plan := &models.KafkaInstanceResourceModel{
+		ComputeSpecs: &models.ComputeSpecsModel{
+			FileSystemParam: testFileSystemObject(t, &models.FileSystemParamModel{
+				FileSystemType:               types.StringValue("EFS_PROVISIONED"),
+				ThroughputMibpsPerFileSystem: types.Int64Value(100),
+				FileSystemCount:              types.Int64Value(1),
+				SecurityGroups:               types.ListNull(types.StringType),
+			}),
+		},
+		Features: &models.FeaturesModel{
+			WalMode: types.StringUnknown(),
+		},
+	}
+
+	if diags := validateInstanceContract(context.Background(), plan); diags.HasError() {
+		t.Fatalf("unknown wal_mode should be deferred until plan values are known: %v", diags)
 	}
 }
 
@@ -1823,6 +1874,26 @@ func TestValidateKafkaInstanceConfiguration_FSWALMissingFileSystemType(t *testin
 	}
 	if !found {
 		t.Fatalf("expected error about missing file_system_type, got: %v", diags)
+	}
+}
+
+func TestValidateKafkaInstanceConfiguration_FSWALDefersUnknownRequiredFields(t *testing.T) {
+	plan := &models.KafkaInstanceResourceModel{
+		ComputeSpecs: &models.ComputeSpecsModel{
+			FileSystemParam: testFileSystemObject(t, &models.FileSystemParamModel{
+				FileSystemType:               types.StringUnknown(),
+				ThroughputMibpsPerFileSystem: types.Int64Unknown(),
+				FileSystemCount:              types.Int64Unknown(),
+				SecurityGroups:               types.ListNull(types.StringType),
+			}),
+		},
+		Features: &models.FeaturesModel{
+			WalMode: types.StringValue("FSWAL"),
+		},
+	}
+
+	if diags := validateInstanceContract(context.Background(), plan); diags.HasError() {
+		t.Fatalf("unknown FSWAL fields should be deferred until plan values are known: %v", diags)
 	}
 }
 

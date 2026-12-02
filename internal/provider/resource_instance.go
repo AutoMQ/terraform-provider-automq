@@ -809,10 +809,16 @@ func validateWalModeContract(ctx context.Context, plan *models.KafkaInstanceReso
 	if plan == nil || plan.ComputeSpecs == nil {
 		return diagnostics
 	}
-	hasFileSystemParam := !plan.ComputeSpecs.FileSystemParam.IsNull() && !plan.ComputeSpecs.FileSystemParam.IsUnknown()
+	if plan.ComputeSpecs.FileSystemParam.IsUnknown() {
+		return diagnostics
+	}
+	hasFileSystemParam := !plan.ComputeSpecs.FileSystemParam.IsNull()
 	if plan.Features != nil {
 		walMode, walModeSet := knownStringValue(plan.Features.WalMode)
-		if walModeSet && strings.EqualFold(walMode, "FSWAL") {
+		if !walModeSet {
+			return diagnostics
+		}
+		if strings.EqualFold(walMode, "FSWAL") {
 			var fileSystemParam *models.FileSystemParamModel
 			if !hasFileSystemParam {
 				diagnostics.AddError(
@@ -826,22 +832,19 @@ func validateWalModeContract(ctx context.Context, plan *models.KafkaInstanceReso
 				if fileSystemDiags.HasError() {
 					return diagnostics
 				}
-				if fileSystemParam == nil || fileSystemParam.FileSystemType.IsNull() ||
-					fileSystemParam.FileSystemType.IsUnknown() {
+				if fileSystemParam == nil || fileSystemParam.FileSystemType.IsNull() {
 					diagnostics.AddError(
 						"Invalid Configuration",
 						"file_system_type is required when wal_mode is FSWAL",
 					)
 				}
-				if fileSystemParam == nil || fileSystemParam.ThroughputMibpsPerFileSystem.IsNull() ||
-					fileSystemParam.ThroughputMibpsPerFileSystem.IsUnknown() {
+				if fileSystemParam == nil || fileSystemParam.ThroughputMibpsPerFileSystem.IsNull() {
 					diagnostics.AddError(
 						"Invalid Configuration",
 						"throughput_mibps_per_file_system is required when wal_mode is FSWAL",
 					)
 				}
-				if fileSystemParam == nil || fileSystemParam.FileSystemCount.IsNull() ||
-					fileSystemParam.FileSystemCount.IsUnknown() {
+				if fileSystemParam == nil || fileSystemParam.FileSystemCount.IsNull() {
 					diagnostics.AddError(
 						"Invalid Configuration",
 						"file_system_count is required when wal_mode is FSWAL",
@@ -934,8 +937,8 @@ func validateFeatureContract(ctx context.Context, plan *models.KafkaInstanceReso
 		diagnostics.Append(validateMetricsExporterContract(metrics)...)
 	}
 	if !plan.Features.TableTopic.IsNull() && !plan.Features.TableTopic.IsUnknown() &&
+		!plan.Features.SchemaRegistryEnabled.IsUnknown() &&
 		(plan.Features.SchemaRegistryEnabled.IsNull() ||
-			plan.Features.SchemaRegistryEnabled.IsUnknown() ||
 			!plan.Features.SchemaRegistryEnabled.ValueBool()) {
 		diagnostics.AddError(
 			"Invalid Configuration",
