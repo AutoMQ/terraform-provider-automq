@@ -778,14 +778,14 @@ func validatePricingModeContract(plan *models.KafkaInstanceResourceModel) diag.D
 	}
 	if pricingMode, ok := knownStringValue(plan.ComputeSpecs.PricingMode); ok {
 		if strings.EqualFold(pricingMode, "UsageBased") {
-			if plan.ComputeSpecs.ReservedNodeCount.IsNull() || plan.ComputeSpecs.ReservedNodeCount.IsUnknown() {
+			if plan.ComputeSpecs.ReservedNodeCount.IsNull() {
 				diagnostics.AddError(
 					"Invalid Configuration",
 					"compute_specs.reserved_node_count is required when compute_specs.pricing_mode is UsageBased.",
 				)
 			}
 			if deployType, deployTypeSet := knownStringValue(plan.ComputeSpecs.DeployType); deployTypeSet && strings.EqualFold(deployType, "IAAS") {
-				if plan.ComputeSpecs.InstanceTypes.IsNull() || plan.ComputeSpecs.InstanceTypes.IsUnknown() {
+				if plan.ComputeSpecs.InstanceTypes.IsNull() {
 					diagnostics.AddError(
 						"Invalid Configuration",
 						"compute_specs.instance_types is required when compute_specs.pricing_mode is UsageBased and compute_specs.deploy_type is IAAS.",
