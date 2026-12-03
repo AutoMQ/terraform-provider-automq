@@ -2345,10 +2345,19 @@ func TestReservedNodeCountSchema(t *testing.T) {
 
 func TestInstanceVPCPlanModifier(t *testing.T) {
 	ctx := context.Background()
-	var response resource.SchemaResponse
-	NewKafkaInstanceResource().Schema(ctx, resource.SchemaRequest{}, &response)
-	compute := response.Schema.Attributes["compute_specs"].(schema.SingleNestedAttribute)
-	modifier := compute.Attributes["vpc_id"].(schema.StringAttribute).PlanModifiers[0]
+	s := getKafkaInstanceResourceSchema(t)
+	compute, ok := s.Attributes["compute_specs"].(schema.SingleNestedAttribute)
+	if !ok {
+		t.Fatalf("compute_specs has unexpected type %T", s.Attributes["compute_specs"])
+	}
+	vpc, ok := compute.Attributes["vpc_id"].(schema.StringAttribute)
+	if !ok {
+		t.Fatalf("vpc_id has unexpected type %T", compute.Attributes["vpc_id"])
+	}
+	if len(vpc.PlanModifiers) == 0 {
+		t.Fatal("vpc_id must have a plan modifier")
+	}
+	modifier := vpc.PlanModifiers[0]
 
 	planSchema := schema.Schema{Attributes: map[string]schema.Attribute{
 		"compute_specs": schema.SingleNestedAttribute{Attributes: map[string]schema.Attribute{
