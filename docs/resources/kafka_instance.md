@@ -121,6 +121,7 @@ Optional:
 - `reserved_node_count` (Number) Number of reserved nodes for the instance. Valid range is 3 to 100. Required when `pricing_mode` is `UsageBased`.
 - `schedule_spec` (String) Kubernetes affinity and tolerations YAML. Required when `deploy_type` is `K8S` and `kubernetes_node_groups` is omitted. The constraints must match the target cluster's node labels and taints. Requires Control Plane 8.3.6 or later. Updates are not currently supported and will be rejected.
 - `security_groups` (List of String) AWS security groups for the instance. Do not configure this field for GCP environments. On AWS, omit it to let the Control Plane manage security groups; if specified, it must contain at least one security group. Changing configured security groups requires instance replacement.
+- `vpc_id` (String) VPC identifier for a new IAAS instance. Omit it to use the Control Plane VPC. For K8S, the VPC is derived from the selected Kubernetes cluster. The VPC of an existing instance cannot be changed.
 
 <a id="nestedatt--compute_specs--networks"></a>
 ### Nested Schema for `compute_specs.networks`

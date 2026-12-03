@@ -2342,3 +2342,68 @@ func TestReservedNodeCountSchema(t *testing.T) {
 		t.Fatalf("expected reserved_node_count to have validators")
 	}
 }
+
+func TestInstanceVPCPlanModifier(t *testing.T) {
+	ctx := context.Background()
+	var response resource.SchemaResponse
+	NewKafkaInstanceResource().Schema(ctx, resource.SchemaRequest{}, &response)
+	compute := response.Schema.Attributes["compute_specs"].(schema.SingleNestedAttribute)
+	modifier := compute.Attributes["vpc_id"].(schema.StringAttribute).PlanModifiers[0]
+
+	planSchema := schema.Schema{Attributes: map[string]schema.Attribute{
+		"compute_specs": schema.SingleNestedAttribute{Attributes: map[string]schema.Attribute{
+			"deploy_type": schema.StringAttribute{Optional: true},
+		}},
+	}}
+	deployType := tftypes.Object{AttributeTypes: map[string]tftypes.Type{"deploy_type": tftypes.String}}
+	planType := tftypes.Object{AttributeTypes: map[string]tftypes.Type{"compute_specs": deployType}}
+	current := types.StringValue("vpc-current")
+	target := types.StringValue("vpc-target")
+
+	for _, tc := range []struct {
+		name, platform string
+		config, state  types.String
+		exists         bool
+		errorSummary   string
+	}{
+		{name: "new VM", platform: "IAAS", config: target},
+		{name: "existing VM with omitted VPC", platform: "IAAS", state: current, exists: true},
+		{name: "existing VM with same VPC", platform: "IAAS", config: current, state: current, exists: true},
+		{name: "existing VM with different VPC", platform: "IAAS", config: target, state: current, exists: true, errorSummary: "Kafka Instance VPC Cannot Be Changed"},
+		{name: "existing VM with unknown configured VPC", platform: "IAAS", config: types.StringUnknown(), state: current, exists: true, errorSummary: "Cannot Verify Kafka Instance VPC"},
+		{name: "existing VM with no VPC in state", platform: "IAAS", config: target, exists: true, errorSummary: "Cannot Verify Kafka Instance VPC"},
+		{name: "new K8S with derived VPC", platform: "K8S"},
+		{name: "new K8S with configured VPC", platform: "K8S", config: target, errorSummary: "Invalid Kafka Instance VPC"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			plan := tftypes.NewValue(planType, map[string]tftypes.Value{
+				"compute_specs": tftypes.NewValue(deployType, map[string]tftypes.Value{
+					"deploy_type": tftypes.NewValue(tftypes.String, tc.platform),
+				}),
+			})
+			state := tftypes.NewValue(planType, nil)
+			if tc.exists {
+				state = plan
+			}
+			req := planmodifier.StringRequest{
+				Path:        path.Root("compute_specs").AtName("vpc_id"),
+				ConfigValue: tc.config,
+				StateValue:  tc.state,
+				Plan:        tfsdk.Plan{Raw: plan, Schema: planSchema},
+				State:       tfsdk.State{Raw: state, Schema: planSchema},
+			}
+			var resp planmodifier.StringResponse
+			modifier.PlanModifyString(ctx, req, &resp)
+			if resp.RequiresReplace {
+				t.Fatal("VPC configuration must never force replacement")
+			}
+			diagnostics := resp.Diagnostics.Errors()
+			if tc.errorSummary == "" && len(diagnostics) != 0 {
+				t.Fatalf("unexpected diagnostics: %v", diagnostics)
+			}
+			if tc.errorSummary != "" && (len(diagnostics) != 1 || diagnostics[0].Summary() != tc.errorSummary) {
+				t.Fatalf("expected %q, got %v", tc.errorSummary, diagnostics)
+			}
+		})
+	}
+}

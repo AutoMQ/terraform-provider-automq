@@ -77,6 +77,7 @@ type ComputeSpecsModel struct {
 	Networks              types.List   `tfsdk:"networks"`
 	KubernetesNodeGroups  types.List   `tfsdk:"kubernetes_node_groups"`
 	DeployType            types.String `tfsdk:"deploy_type"`
+	VPCID                 types.String `tfsdk:"vpc_id"`
 	DnsZone               types.String `tfsdk:"dns_zone"`
 	KubernetesClusterID   types.String `tfsdk:"kubernetes_cluster_id"`
 	KubernetesNamespace   types.String `tfsdk:"kubernetes_namespace"`
@@ -689,6 +690,10 @@ func ExpandKafkaInstanceResource(ctx context.Context, instance KafkaInstanceReso
 			deployType := instance.ComputeSpecs.DeployType.ValueString()
 			request.Spec.DeployType = &deployType
 		}
+		if vpc := instance.ComputeSpecs.VPCID; !vpc.IsNull() && !vpc.IsUnknown() &&
+			!strings.EqualFold(instance.ComputeSpecs.DeployType.ValueString(), "K8S") {
+			request.Spec.Vpc = vpc.ValueStringPointer()
+		}
 		if !instance.ComputeSpecs.DnsZone.IsNull() && !instance.ComputeSpecs.DnsZone.IsUnknown() {
 			dns := instance.ComputeSpecs.DnsZone.ValueString()
 			request.Spec.DnsZone = &dns
@@ -1157,10 +1162,11 @@ func FlattenKafkaInstanceModel(ctx context.Context, instance *client.InstanceVO,
 		} else {
 			resource.ComputeSpecs.ReservedNodeCount = types.Int64Null()
 		}
-		var prevDeploy, prevDnsZone *types.String
+		var prevDeploy, prevVpc, prevDnsZone *types.String
 		var prevClusterID, prevNamespace, prevServiceAccount, prevInstanceRole, prevKeyPair *types.String
 		if previousSpecs != nil {
 			prevDeploy = &previousSpecs.DeployType
+			prevVpc = &previousSpecs.VPCID
 			prevDnsZone = &previousSpecs.DnsZone
 			prevClusterID = &previousSpecs.KubernetesClusterID
 			prevNamespace = &previousSpecs.KubernetesNamespace
@@ -1169,6 +1175,7 @@ func FlattenKafkaInstanceModel(ctx context.Context, instance *client.InstanceVO,
 			prevKeyPair = &previousSpecs.KeyPair
 		}
 		resource.ComputeSpecs.DeployType = coalesceStringAttr(instance.Spec.DeployType, prevDeploy)
+		resource.ComputeSpecs.VPCID = coalesceStringAttr(instance.Spec.Vpc, prevVpc)
 		resource.ComputeSpecs.DnsZone = coalesceStringAttr(instance.Spec.DnsZone, prevDnsZone)
 		resource.ComputeSpecs.KubernetesClusterID = coalesceStringAttr(instance.Spec.KubernetesClusterId, prevClusterID)
 		resource.ComputeSpecs.KubernetesNamespace = coalesceStringAttr(instance.Spec.KubernetesNamespace, prevNamespace)
