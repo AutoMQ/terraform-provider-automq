@@ -195,6 +195,15 @@ func (r *KafkaInstanceResource) Schema(ctx context.Context, req resource.SchemaR
 							stringplanmodifier.RequiresReplace(),
 						},
 					},
+					"vpc_id": schema.StringAttribute{
+						Optional:            true,
+						Computed:            true,
+						MarkdownDescription: "VPC identifier for a new IAAS instance. Selecting a VPC different from the Control Plane VPC requires CMP 8.4.17 or later. Omit it to use the Control Plane VPC. For K8S, the VPC is derived from the selected Kubernetes cluster. The VPC of an existing instance cannot be changed.",
+						Validators: []validator.String{
+							stringvalidator.RegexMatches(regexp.MustCompile(`^\S+$`), "must be a non-empty identifier without whitespace"),
+						},
+						PlanModifiers: []planmodifier.String{instanceVPCPlanModifier{}},
+					},
 					"dns_zone": schema.StringAttribute{
 						Optional:            true,
 						Computed:            true,
@@ -703,6 +712,47 @@ func requireReplaceInstanceTypesForK8S(ctx context.Context, req planmodifier.Lis
 
 func instanceTypesChangeRequiresReplace(deployType types.String) bool {
 	return !deployType.IsNull() && !deployType.IsUnknown() && strings.EqualFold(deployType.ValueString(), "K8S")
+}
+
+type instanceVPCPlanModifier struct{}
+
+func (instanceVPCPlanModifier) Description(context.Context) string {
+	return "Rejects changes to the VPC of an existing Kafka instance."
+}
+
+func (m instanceVPCPlanModifier) MarkdownDescription(ctx context.Context) string {
+	return m.Description(ctx)
+}
+
+func (instanceVPCPlanModifier) PlanModifyString(ctx context.Context, req planmodifier.StringRequest, resp *planmodifier.StringResponse) {
+	if req.ConfigValue.IsNull() || req.Plan.Raw.IsNull() {
+		return
+	}
+
+	var deployType types.String
+	resp.Diagnostics.Append(req.Plan.GetAttribute(ctx, req.Path.ParentPath().AtName("deploy_type"), &deployType)...)
+	if resp.Diagnostics.HasError() {
+		return
+	}
+	if strings.EqualFold(deployType.ValueString(), "K8S") {
+		resp.Diagnostics.AddAttributeError(req.Path, "Invalid Kafka Instance VPC",
+			"Omit compute_specs.vpc_id for K8S deployments. The VPC is derived from the Kubernetes cluster.")
+		return
+	}
+
+	if req.State.Raw.IsNull() {
+		return
+	}
+	if req.ConfigValue.IsUnknown() || req.StateValue.IsNull() || req.StateValue.IsUnknown() {
+		resp.Diagnostics.AddAttributeError(req.Path, "Cannot Verify Kafka Instance VPC",
+			"The configured and current VPC IDs must be known at plan time for an existing instance. Omit compute_specs.vpc_id to retain the current VPC.")
+		return
+	}
+	if req.ConfigValue.Equal(req.StateValue) {
+		return
+	}
+	resp.Diagnostics.AddAttributeError(req.Path, "Kafka Instance VPC Cannot Be Changed",
+		fmt.Sprintf("The existing instance uses VPC %q. Keep this value or omit compute_specs.vpc_id.", req.StateValue.ValueString()))
 }
 
 func validateInstanceContract(ctx context.Context, plan *models.KafkaInstanceResourceModel) diag.Diagnostics {

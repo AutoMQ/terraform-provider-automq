@@ -2,6 +2,7 @@ package models
 
 import (
 	"context"
+	"encoding/json"
 	"terraform-provider-automq/client"
 	"testing"
 	"time"
@@ -1712,4 +1713,73 @@ func testFlattenKafkaInstanceModelPricingFieldsPreservePreviousState(t *testing.
 	diags2 := resource.ComputeSpecs.InstanceTypes.ElementsAs(context.Background(), &instanceTypes, false)
 	assert.False(t, diags2.HasError())
 	assert.Equal(t, []string{"m5.xlarge"}, instanceTypes)
+}
+
+func TestKafkaInstanceVPCRoundTrip(t *testing.T) {
+	ctx := context.Background()
+	vpc := "vpc-example"
+
+	for _, tc := range []struct {
+		name, platform string
+		config         types.String
+		wantSent       bool
+	}{
+		{name: "VM with explicit VPC", platform: "IAAS", config: types.StringValue(vpc), wantSent: true},
+		{name: "VM with default VPC", platform: "IAAS"},
+		{name: "K8S with derived VPC", platform: "K8S", config: types.StringValue(vpc)},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			model := KafkaInstanceResourceModel{
+				Name: types.StringValue("my-instance"), Version: types.StringValue("5.5.15"),
+				ComputeSpecs: &ComputeSpecsModel{DeployType: types.StringValue(tc.platform), VPCID: tc.config},
+			}
+			var request client.InstanceCreateParam
+			if err := ExpandKafkaInstanceResource(ctx, model, &request); err != nil {
+				t.Fatal(err)
+			}
+			if got := request.Spec.Vpc; (got != nil) != tc.wantSent || (got != nil && *got != vpc) {
+				t.Fatalf("unexpected request VPC: %v", got)
+			}
+
+			response := client.InstanceVO{Spec: &client.SpecificationVO{Vpc: &vpc}}
+			if diags := FlattenKafkaInstanceModel(ctx, &response, &model); diags.HasError() {
+				t.Fatal(diags)
+			}
+			if !model.ComputeSpecs.VPCID.Equal(types.StringValue(vpc)) {
+				t.Fatalf("unexpected state VPC: %v", model.ComputeSpecs.VPCID)
+			}
+		})
+	}
+}
+
+func TestFlattenKafkaInstancePreservesVpcWhenCMPDoesNotReturnIt(t *testing.T) {
+	for _, response := range []struct {
+		name string
+		body string
+	}{
+		{name: "omitted", body: `{"spec":{}}`},
+		{name: "null", body: `{"spec":{"vpc":null}}`},
+	} {
+		for _, state := range []struct {
+			name string
+			vpc  types.String
+		}{
+			{name: "known state", vpc: types.StringValue("vpc-existing")},
+			{name: "null state", vpc: types.StringNull()},
+		} {
+			t.Run(response.name+"/"+state.name, func(t *testing.T) {
+				var instance client.InstanceVO
+				if err := json.Unmarshal([]byte(response.body), &instance); err != nil {
+					t.Fatal(err)
+				}
+				model := KafkaInstanceResourceModel{ComputeSpecs: &ComputeSpecsModel{VPCID: state.vpc}}
+				if diags := FlattenKafkaInstanceModel(context.Background(), &instance, &model); diags.HasError() {
+					t.Fatal(diags)
+				}
+				if got := model.ComputeSpecs.VPCID; !got.Equal(state.vpc) {
+					t.Fatalf("refreshed VPC = %v, want %v", got, state.vpc)
+				}
+			})
+		}
+	}
 }
