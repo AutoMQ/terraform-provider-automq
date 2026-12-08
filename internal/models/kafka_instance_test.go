@@ -2,6 +2,7 @@ package models
 
 import (
 	"context"
+	"encoding/json"
 	"terraform-provider-automq/client"
 	"testing"
 	"time"
@@ -1748,5 +1749,37 @@ func TestKafkaInstanceVPCRoundTrip(t *testing.T) {
 				t.Fatalf("unexpected state VPC: %v", model.ComputeSpecs.VPCID)
 			}
 		})
+	}
+}
+
+func TestFlattenKafkaInstancePreservesVpcWhenCMPDoesNotReturnIt(t *testing.T) {
+	for _, response := range []struct {
+		name string
+		body string
+	}{
+		{name: "omitted", body: `{"spec":{}}`},
+		{name: "null", body: `{"spec":{"vpc":null}}`},
+	} {
+		for _, state := range []struct {
+			name string
+			vpc  types.String
+		}{
+			{name: "known state", vpc: types.StringValue("vpc-existing")},
+			{name: "null state", vpc: types.StringNull()},
+		} {
+			t.Run(response.name+"/"+state.name, func(t *testing.T) {
+				var instance client.InstanceVO
+				if err := json.Unmarshal([]byte(response.body), &instance); err != nil {
+					t.Fatal(err)
+				}
+				model := KafkaInstanceResourceModel{ComputeSpecs: &ComputeSpecsModel{VPCID: state.vpc}}
+				if diags := FlattenKafkaInstanceModel(context.Background(), &instance, &model); diags.HasError() {
+					t.Fatal(diags)
+				}
+				if got := model.ComputeSpecs.VPCID; !got.Equal(state.vpc) {
+					t.Fatalf("refreshed VPC = %v, want %v", got, state.vpc)
+				}
+			})
+		}
 	}
 }

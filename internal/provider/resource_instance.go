@@ -198,7 +198,7 @@ func (r *KafkaInstanceResource) Schema(ctx context.Context, req resource.SchemaR
 					"vpc_id": schema.StringAttribute{
 						Optional:            true,
 						Computed:            true,
-						MarkdownDescription: "VPC identifier for a new IAAS instance. Omit it to use the Control Plane VPC. For K8S, the VPC is derived from the selected Kubernetes cluster. The VPC of an existing instance cannot be changed.",
+						MarkdownDescription: "VPC identifier for a new IAAS instance. Selecting a VPC different from the Control Plane VPC requires CMP 8.4.17 or later. Omit it to use the Control Plane VPC. For K8S, the VPC is derived from the selected Kubernetes cluster. The VPC of an existing instance cannot be changed.",
 						Validators: []validator.String{
 							stringvalidator.RegexMatches(regexp.MustCompile(`^\S+$`), "must be a non-empty identifier without whitespace"),
 						},

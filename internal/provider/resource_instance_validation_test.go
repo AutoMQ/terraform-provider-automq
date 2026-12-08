@@ -2377,6 +2377,7 @@ func TestInstanceVPCPlanModifier(t *testing.T) {
 	}{
 		{name: "new VM", platform: "IAAS", config: target},
 		{name: "existing VM with omitted VPC", platform: "IAAS", state: current, exists: true},
+		{name: "existing VM without VPC in config or state", platform: "IAAS", exists: true},
 		{name: "existing VM with same VPC", platform: "IAAS", config: current, state: current, exists: true},
 		{name: "existing VM with different VPC", platform: "IAAS", config: target, state: current, exists: true, errorSummary: "Kafka Instance VPC Cannot Be Changed"},
 		{name: "existing VM with unknown configured VPC", platform: "IAAS", config: types.StringUnknown(), state: current, exists: true, errorSummary: "Cannot Verify Kafka Instance VPC"},
