@@ -32,6 +32,10 @@ resource "automq_kafka_instance" "example" {
     pricing_mode = "SubscriptionBased"
     deploy_type  = "IAAS"
 
+    # For AWS environments with the Control Plane PUBLIC_DNS_ZONE Feature enabled,
+    # set dns_zone_type = "PUBLIC" and omit dns_zone to use the shared managed public zone.
+    # dns_zone_type = "PUBLIC"
+
     networks = [
       {
         zone    = "us-east-1a"
@@ -107,6 +111,7 @@ Optional:
 - `data_buckets` (Attributes List) Inline bucket configuration replacing legacy bucket profiles. Omit this field to let backend manage the data bucket. Changing configured data bucket settings requires instance replacement. (see [below for nested schema](#nestedatt--compute_specs--data_buckets))
 - `deploy_type` (String) Deployment platform for the instance. Supported values are `IAAS` and `K8S`; availability depends on the target environment. AWS supports `IAAS` on EC2 and `K8S` on EKS. GCP supports `K8S` on GKE Standard with Control Plane 8.3.8 or later; GCP `IAAS` and GKE Autopilot are not supported. Changing deployment type requires instance replacement.
 - `dns_zone` (String) DNS zone used when creating custom records. Changing a configured DNS zone requires instance replacement.
+- `dns_zone_type` (String) DNS zone type for the instance. Supported values are `PRIVATE` and `PUBLIC`. Defaults to `PRIVATE`. `PUBLIC` is available in AWS environments with the Control Plane `PUBLIC_DNS_ZONE` Feature enabled. Omit `dns_zone` when using `PUBLIC` so the Control Plane and Home can manage the shared public zone. The `PUBLIC` zone type does not by itself make Kafka endpoints internet reachable. Changing the DNS zone type requires instance replacement.
 - `file_system_param` (Attributes) AWS file system configuration for `FSWAL` mode. `IAAS` supports EFS and FSx for ONTAP. `K8S` supports EFS only and requires `subnet_ids`. This field is not supported for GCP deployments. (see [below for nested schema](#nestedatt--compute_specs--file_system_param))
 - `instance_role` (String) Data Plane cloud identity used by the Kafka instance. Omit this field to let the Control Plane manage the identity. For AWS, use an IAM Role ARN such as `arn:aws:iam::<account-id>:role/<role-name>`. For GCP, use a GSA full resource name such as `projects/<project>/serviceAccounts/<email>`. Changing a configured identity requires instance replacement.
 - `instance_types` (List of String) Instance type list for the nodes. Maximum 1 entry. Required when `deploy_type` is `K8S`, or when `pricing_mode` is `UsageBased` and `deploy_type` is `IAAS`. Can be updated in place for `IAAS` deployments; changing it for `K8S` deployments requires instance replacement.

@@ -15,6 +15,10 @@ resource "automq_kafka_instance" "example" {
     pricing_mode = "SubscriptionBased"
     deploy_type  = "IAAS"
 
+    # For AWS environments with the Control Plane PUBLIC_DNS_ZONE Feature enabled,
+    # set dns_zone_type = "PUBLIC" and omit dns_zone to use the shared managed public zone.
+    # dns_zone_type = "PUBLIC"
+
     networks = [
       {
         zone    = "us-east-1a"

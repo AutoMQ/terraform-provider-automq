@@ -82,6 +82,7 @@ func testExpandKafkaInstanceResourceScenarios(t *testing.T) {
 				ComputeSpecs: &ComputeSpecsModel{
 					ReservedAku: types.Int64Value(4),
 					DeployType:  types.StringValue("IAAS"),
+					DnsZoneType: types.StringValue("PUBLIC"),
 					DataBuckets: types.ListValueMust(
 						DataBucketObjectType,
 						[]attr.Value{
@@ -134,6 +135,7 @@ func testExpandKafkaInstanceResourceScenarios(t *testing.T) {
 				Spec: client.SpecificationParam{
 					ReservedAku: 4,
 					DeployType:  stringPtr("IAAS"),
+					DnsZoneType: stringPtr("PUBLIC"),
 					Networks: []client.InstanceNetworkParam{
 						{
 							Zone:   "zone-1",
@@ -409,6 +411,7 @@ func TestKafkaInstanceFlattenContracts(t *testing.T) {
 	t.Run("pricing readback usage based", testFlattenKafkaInstanceModelUsageBasedPricing)
 	t.Run("pricing readback subscription based", testFlattenKafkaInstanceModelCommittedPricing)
 	t.Run("key pair readback", testFlattenKafkaInstanceModelKeyPair)
+	t.Run("dns zone type", testFlattenKafkaInstanceModelDnsZoneType)
 }
 
 func testExpandKafkaInstanceResourceKeyPair(t *testing.T) {
@@ -446,6 +449,57 @@ func testFlattenKafkaInstanceModelKeyPair(t *testing.T) {
 	}
 }
 
+func testFlattenKafkaInstanceModelDnsZoneType(t *testing.T) {
+	resource := &KafkaInstanceResourceModel{
+		Name:    types.StringValue("dns-zone-type-instance"),
+		Version: types.StringValue("1.0.0"),
+		ComputeSpecs: &ComputeSpecsModel{
+			DnsZoneType: types.StringValue("PUBLIC"),
+		},
+	}
+	instance := &client.InstanceVO{
+		InstanceId: strPtr("dns-zone-type-instance"),
+		Spec: &client.SpecificationVO{
+			DnsZoneType: strPtr("PUBLIC"),
+		},
+	}
+
+	request := &client.InstanceCreateParam{}
+	if err := ExpandKafkaInstanceResource(context.Background(), *resource, request); err != nil {
+		t.Fatalf("ExpandKafkaInstanceResource returned error: %v", err)
+	}
+	if request.Spec.DnsZoneType == nil || *request.Spec.DnsZoneType != "PUBLIC" {
+		t.Fatalf("expected PUBLIC dns zone type in create request, got %v", request.Spec.DnsZoneType)
+	}
+
+	flattened := &KafkaInstanceResourceModel{}
+	diags := FlattenKafkaInstanceModel(context.Background(), instance, flattened)
+	assert.False(t, diags.HasError())
+	if assert.NotNil(t, flattened.ComputeSpecs) {
+		assert.Equal(t, types.StringValue("PUBLIC"), flattened.ComputeSpecs.DnsZoneType)
+	}
+}
+
+func testFlattenKafkaInstanceModelDnsZoneTypePreservesPreviousState(t *testing.T) {
+	resource := &KafkaInstanceResourceModel{
+		ComputeSpecs: &ComputeSpecsModel{
+			DnsZoneType: types.StringValue("PUBLIC"),
+		},
+	}
+	instance := &client.InstanceVO{
+		InstanceId: strPtr("legacy-dns-zone-type-instance"),
+		Spec: &client.SpecificationVO{
+			ReservedAku: int32Ptr(4),
+		},
+	}
+
+	diags := FlattenKafkaInstanceModel(context.Background(), instance, resource)
+	assert.False(t, diags.HasError())
+	if assert.NotNil(t, resource.ComputeSpecs) {
+		assert.Equal(t, types.StringValue("PUBLIC"), resource.ComputeSpecs.DnsZoneType)
+	}
+}
+
 func TestKafkaInstanceReadbackPreservationContracts(t *testing.T) {
 	t.Run("metrics exporter removed when api emits none", testFlattenKafkaInstanceModelRemovesMetricsExporterWhenAPIEmitsNone)
 	t.Run("certificate fields preserved when api omits them", testFlattenKafkaInstanceModelPreservesCertificateFieldsWhenAPIOmitsThem)
@@ -453,6 +507,7 @@ func TestKafkaInstanceReadbackPreservationContracts(t *testing.T) {
 	t.Run("file system type state preservation", testFlattenKafkaInstanceModelFileSystemTypeStatePreservation)
 	t.Run("file system subnet state preservation", testFlattenKafkaInstanceModelSubnetIDsStatePreservation)
 	t.Run("pricing fields preserve previous state", testFlattenKafkaInstanceModelPricingFieldsPreservePreviousState)
+	t.Run("dns zone type preserves previous state", testFlattenKafkaInstanceModelDnsZoneTypePreservesPreviousState)
 }
 
 func stringPtr(s string) *string {

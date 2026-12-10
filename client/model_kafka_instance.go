@@ -38,6 +38,7 @@ type SpecificationParam struct {
 	InstanceRole             *string                    `json:"instanceRole,omitempty"`
 	KeyPair                  *string                    `json:"keyPair,omitempty"`
 	DataBuckets              []BucketProfileParam       `json:"dataBuckets,omitempty"`
+	DnsZoneType              *string                    `json:"dnsZoneType,omitempty"`
 }
 
 type BucketProfileParam struct {
@@ -252,6 +253,7 @@ type SpecificationVO struct {
 	InstanceRole             *string                  `json:"instanceRole,omitempty"`
 	KeyPair                  *string                  `json:"keyPair,omitempty"`
 	DeployType               *string                  `json:"deployType,omitempty"`
+	DnsZoneType              *string                  `json:"dnsZoneType,omitempty"`
 }
 
 type NodeConfigVO struct {
