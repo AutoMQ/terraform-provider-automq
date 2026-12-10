@@ -11,6 +11,7 @@ import (
 	"github.com/hashicorp/terraform-plugin-framework/path"
 	"github.com/hashicorp/terraform-plugin-framework/resource"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema"
+	"github.com/hashicorp/terraform-plugin-framework/resource/schema/defaults"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/planmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/schema/validator"
 	"github.com/hashicorp/terraform-plugin-framework/tfsdk"
@@ -766,6 +767,61 @@ func TestGeneratedStringAttributesOnlyReplaceWhenConfigured(t *testing.T) {
 		t.Fatalf("expected dns_zone to require replacement, modifiers: %v", dnsZoneAttr.PlanModifiers)
 	}
 	requireConfiguredOnlyStringReplacement(t, dnsZoneAttr.PlanModifiers)
+}
+
+func TestDnsZoneTypeSchema(t *testing.T) {
+	s := getKafkaInstanceResourceSchema(t)
+	computeAttr, ok := s.Attributes["compute_specs"].(schema.SingleNestedAttribute)
+	if !ok {
+		t.Fatalf("compute_specs has unexpected type %T", s.Attributes["compute_specs"])
+	}
+
+	dnsZoneTypeAttr, ok := computeAttr.Attributes["dns_zone_type"].(schema.StringAttribute)
+	if !ok {
+		t.Fatalf("dns_zone_type has unexpected type %T", computeAttr.Attributes["dns_zone_type"])
+	}
+	if !dnsZoneTypeAttr.Optional || !dnsZoneTypeAttr.Computed {
+		t.Fatalf("dns_zone_type should be optional and computed")
+	}
+	if dnsZoneTypeAttr.Default == nil {
+		t.Fatalf("dns_zone_type should default to PRIVATE")
+	}
+	defaultResponse := defaults.StringResponse{}
+	dnsZoneTypeAttr.Default.DefaultString(context.Background(), defaults.StringRequest{
+		Path: path.Root("compute_specs").AtName("dns_zone_type"),
+	}, &defaultResponse)
+	if defaultResponse.Diagnostics.HasError() {
+		t.Fatalf("dns_zone_type default returned diagnostics: %v", defaultResponse.Diagnostics)
+	}
+	if !defaultResponse.PlanValue.Equal(types.StringValue("PRIVATE")) {
+		t.Fatalf("dns_zone_type default = %s, want PRIVATE", defaultResponse.PlanValue.ValueString())
+	}
+	if !hasStringRequiresReplace(dnsZoneTypeAttr.PlanModifiers) {
+		t.Fatalf("dns_zone_type should require replacement")
+	}
+	if len(dnsZoneTypeAttr.Validators) == 0 {
+		t.Fatalf("dns_zone_type validator is missing")
+	}
+
+	for _, value := range []string{"PRIVATE", "PUBLIC"} {
+		resp := validator.StringResponse{}
+		dnsZoneTypeAttr.Validators[0].ValidateString(context.Background(), validator.StringRequest{
+			ConfigValue: types.StringValue(value),
+			Path:        path.Root("compute_specs").AtName("dns_zone_type"),
+		}, &resp)
+		if resp.Diagnostics.HasError() {
+			t.Fatalf("dns_zone_type validator rejected %s: %v", value, resp.Diagnostics)
+		}
+	}
+
+	resp := validator.StringResponse{}
+	dnsZoneTypeAttr.Validators[0].ValidateString(context.Background(), validator.StringRequest{
+		ConfigValue: types.StringValue("PUBLIC_DNS_ZONE"),
+		Path:        path.Root("compute_specs").AtName("dns_zone_type"),
+	}, &resp)
+	if !resp.Diagnostics.HasError() {
+		t.Fatalf("dns_zone_type validator should reject unsupported values")
+	}
 }
 
 func getKafkaInstanceResourceSchema(t *testing.T) schema.Schema {

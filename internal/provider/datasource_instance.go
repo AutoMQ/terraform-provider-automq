@@ -88,6 +88,7 @@ func (r *KafkaInstanceDataSource) Schema(_ context.Context, _ datasource.SchemaR
 					},
 					"vpc_id":                           schema.StringAttribute{Computed: true, MarkdownDescription: "VPC identifier of the Kafka instance."},
 					"dns_zone":                         schema.StringAttribute{Computed: true, MarkdownDescription: "DNS zone used when creating custom records."},
+					"dns_zone_type":                    schema.StringAttribute{Computed: true, MarkdownDescription: "DNS zone type for the instance. Values are `PRIVATE` or `PUBLIC`."},
 					"kubernetes_cluster_id":            schema.StringAttribute{Computed: true, MarkdownDescription: "Identifier for the target Kubernetes cluster."},
 					"kubernetes_namespace":             schema.StringAttribute{Computed: true, MarkdownDescription: "Kubernetes namespace for the instance deployment."},
 					"kubernetes_service_account":       schema.StringAttribute{Computed: true, MarkdownDescription: "Kubernetes service account for the instance pods."},

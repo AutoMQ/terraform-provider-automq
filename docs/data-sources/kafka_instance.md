@@ -61,6 +61,7 @@ Read-Only:
 - `data_buckets` (Attributes List) Inline bucket configuration replacing legacy bucket profiles. (see [below for nested schema](#nestedatt--compute_specs--data_buckets))
 - `deploy_type` (String) Deployment platform for the instance. Availability depends on the target environment's cloud provider and Control Plane version.
 - `dns_zone` (String) DNS zone used when creating custom records.
+- `dns_zone_type` (String) DNS zone type for the instance. Values are `PRIVATE` or `PUBLIC`.
 - `file_system_param` (Attributes) AWS file system configuration for `FSWAL` mode. AWS `K8S` deployments support EFS only. (see [below for nested schema](#nestedatt--compute_specs--file_system_param))
 - `instance_role` (String) Data Plane cloud identity used by the Kafka instance, such as an AWS IAM Role ARN or GCP GSA full resource name.
 - `instance_types` (List of String) Instance type list for the nodes.

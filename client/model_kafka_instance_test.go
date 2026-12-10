@@ -11,6 +11,7 @@ func TestInstanceCreateParamMarshalMatchesNewContract(t *testing.T) {
 		Version: "1.0.0",
 		Spec: SpecificationParam{
 			ReservedAku:         6,
+			DnsZoneType:         stringPtr("PUBLIC"),
 			KeyPair:             stringPtr("existing-key-pair"),
 			KubernetesLBSubnets: []string{"subnet-1"},
 			ScheduleSpec:        stringPtr("nodeSelector: {}"),
@@ -60,6 +61,9 @@ func TestInstanceCreateParamMarshalMatchesNewContract(t *testing.T) {
 	}
 	if spec["scheduleSpec"] != "nodeSelector: {}" {
 		t.Errorf("expected spec.scheduleSpec to be present, got %v", spec["scheduleSpec"])
+	}
+	if spec["dnsZoneType"] != "PUBLIC" {
+		t.Errorf("expected spec.dnsZoneType to be PUBLIC, got %v", spec["dnsZoneType"])
 	}
 	if spec["keyPair"] != "existing-key-pair" {
 		t.Errorf("expected spec.keyPair to be present, got %v", spec["keyPair"])
@@ -143,6 +147,7 @@ func TestInstanceVOUnmarshalFileSystemSubnetIds(t *testing.T) {
 	const payload = `{
 		"instanceId": "inst-1",
 		"spec": {
+			"dnsZoneType": "PUBLIC",
 			"fileSystemForFsWal": {
 				"fileSystemType": "EFS_PROVISIONED",
 				"subnetIds": ["subnet-a", "subnet-b", "subnet-c"]
@@ -156,6 +161,9 @@ func TestInstanceVOUnmarshalFileSystemSubnetIds(t *testing.T) {
 	}
 	if instance.Spec == nil || instance.Spec.FileSystem == nil {
 		t.Fatalf("expected spec.fileSystemForFsWal to be decoded")
+	}
+	if instance.Spec.DnsZoneType == nil || *instance.Spec.DnsZoneType != "PUBLIC" {
+		t.Fatalf("expected spec.dnsZoneType to be decoded as PUBLIC, got %v", instance.Spec.DnsZoneType)
 	}
 	got := instance.Spec.FileSystem.SubnetIds
 	if len(got) != 3 || got[0] != "subnet-a" || got[1] != "subnet-b" || got[2] != "subnet-c" {

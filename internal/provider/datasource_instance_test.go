@@ -32,6 +32,13 @@ func TestKafkaInstanceDataSourceSchema(t *testing.T) {
 	if !ok {
 		t.Fatalf("compute_specs has unexpected type %T", computeSpecs)
 	}
+	dnsZoneType, exists := computeSpecsNested.Attributes["dns_zone_type"]
+	assert.True(t, exists, "dns_zone_type should exist in compute_specs")
+	dnsZoneTypeAttr, ok := dnsZoneType.(schema.StringAttribute)
+	if !ok {
+		t.Fatalf("dns_zone_type has unexpected type %T", dnsZoneType)
+	}
+	assert.True(t, dnsZoneTypeAttr.IsComputed(), "dns_zone_type should be computed")
 	fileSystemParam, exists := computeSpecsNested.Attributes["file_system_param"]
 	assert.True(t, exists, "file_system_param should exist in compute_specs")
 

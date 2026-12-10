@@ -213,6 +213,18 @@ func (r *KafkaInstanceResource) Schema(ctx context.Context, req resource.SchemaR
 							stringplanmodifier.UseStateForUnknown(),
 						},
 					},
+					"dns_zone_type": schema.StringAttribute{
+						Optional:            true,
+						Computed:            true,
+						MarkdownDescription: "DNS zone type for the instance. Supported values are `PRIVATE` and `PUBLIC`. Defaults to `PRIVATE`. `PUBLIC` is available in AWS environments with the Control Plane `PUBLIC_DNS_ZONE` Feature enabled. Omit `dns_zone` when using `PUBLIC` so the Control Plane and Home can manage the shared public zone. The `PUBLIC` zone type does not by itself make Kafka endpoints internet reachable. Changing the DNS zone type requires instance replacement.",
+						Default:             stringdefault.StaticString("PRIVATE"),
+						Validators: []validator.String{
+							stringvalidator.OneOf("PRIVATE", "PUBLIC"),
+						},
+						PlanModifiers: []planmodifier.String{
+							stringplanmodifier.RequiresReplace(),
+						},
+					},
 					"networks": schema.ListNestedAttribute{
 						Required:            true,
 						MarkdownDescription: "Cloud placement information for the instance. Specify either one or three availability zones and any applicable subnet identifiers. Identifier formats depend on the target environment.",
