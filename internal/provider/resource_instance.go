@@ -502,7 +502,7 @@ func (r *KafkaInstanceResource) Schema(ctx context.Context, req resource.SchemaR
 							},
 							"certificate_authority": schema.StringAttribute{
 								Optional:            true,
-								MarkdownDescription: "The trusted CA certificate chain in PEM format used by AutoMQ to verify server and client certificates. Required when `mtls` authentication is enabled. For PUBLIC managed DNS zones, this remains the optional user-provided CA for mTLS.",
+								MarkdownDescription: "The trusted CA certificate chain in PEM format used by AutoMQ to verify server and client certificates. Required when `mtls` authentication is enabled. For PUBLIC managed DNS zones, provide the CA used to validate client certificates; Home separately manages the server certificate and its CA.",
 							},
 							"certificate_chain": schema.StringAttribute{
 								Optional:            true,

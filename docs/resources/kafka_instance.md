@@ -213,7 +213,7 @@ Changes to encryption modes require instance replacement.
 
 Optional:
 
-- `certificate_authority` (String) The trusted CA certificate chain in PEM format used by AutoMQ to verify server and client certificates. Required when `mtls` authentication is enabled. For PUBLIC managed DNS zones, this remains the optional user-provided CA for mTLS.
+- `certificate_authority` (String) The trusted CA certificate chain in PEM format used by AutoMQ to verify server and client certificates. Required when `mtls` authentication is enabled. For PUBLIC managed DNS zones, provide the CA used to validate client certificates; Home separately manages the server certificate and its CA.
 - `certificate_chain` (String) The user-provided server certificate chain in PEM format issued by the CA. Required for TLS on PRIVATE DNS zones. For PUBLIC managed DNS zones, Home provides the server certificate and this field is not required.
 - `data_encryption_mode` (String) The encryption mode used to protect data stored in AutoMQ using cloud provider's storage encryption capabilities. Supported values:
 
