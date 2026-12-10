@@ -465,7 +465,7 @@ func (r *KafkaInstanceResource) Schema(ctx context.Context, req resource.SchemaR
 								ElementType: types.StringType,
 								MarkdownDescription: "Configure data transmission encryption. Supported values:\n\n	" +
 									"* `plaintext` - No encryption. Only supported in VPC networks. Compatible with PLAINTEXT and SASL authentication protocols\n	" +
-									"* `tls` - TLS encrypted transmission. Requires trusted CA certificates and server certificates\n\n" +
+									"* `tls` - TLS encrypted transmission. PRIVATE DNS zones require trusted CA certificates and user-provided server certificates. PUBLIC managed DNS zones use server certificates managed by Home\n\n" +
 									"Changes to encryption modes require instance replacement.",
 								Validators: []validator.Set{
 									setvalidator.ValueStringsAre(
@@ -502,15 +502,15 @@ func (r *KafkaInstanceResource) Schema(ctx context.Context, req resource.SchemaR
 							},
 							"certificate_authority": schema.StringAttribute{
 								Optional:            true,
-								MarkdownDescription: "The trusted CA certificate chain in PEM format used by AutoMQ to verify the validity of both server and client certificates. Required when `mtls` authentication method is enabled.",
+								MarkdownDescription: "The trusted CA certificate chain in PEM format used by AutoMQ to verify server and client certificates. Required when `mtls` authentication is enabled. For PUBLIC managed DNS zones, this remains the optional user-provided CA for mTLS.",
 							},
 							"certificate_chain": schema.StringAttribute{
 								Optional:            true,
-								MarkdownDescription: "The server certificate chain in PEM format issued by the CA. AutoMQ will deploy the instance with this certificate. Required when `mtls` authentication method is enabled.",
+								MarkdownDescription: "The user-provided server certificate chain in PEM format issued by the CA. Required for TLS on PRIVATE DNS zones. For PUBLIC managed DNS zones, Home provides the server certificate and this field is not required.",
 							},
 							"private_key": schema.StringAttribute{
 								Optional:            true,
-								MarkdownDescription: "The private key in PEM format corresponding to the server certificate. AutoMQ will deploy the instance with this key. Required when `mtls` authentication method is enabled.",
+								MarkdownDescription: "The user-provided private key in PEM format corresponding to the server certificate. Required for TLS on PRIVATE DNS zones. For PUBLIC managed DNS zones, Home provides the server private key and this field is not required.",
 							},
 						},
 					},
@@ -775,10 +775,32 @@ func validateInstanceContract(ctx context.Context, plan *models.KafkaInstanceRes
 
 	diagnostics.Append(validateDeployTypeContract(ctx, plan)...)
 	diagnostics.Append(validatePricingModeContract(plan)...)
+	diagnostics.Append(validateDnsZoneContract(plan)...)
 	diagnostics.Append(validateWalModeContract(ctx, plan)...)
 	diagnostics.Append(validateManagedResourceContract(ctx, plan)...)
 	diagnostics.Append(validateFeatureContract(ctx, plan)...)
 
+	return diagnostics
+}
+
+func validateDnsZoneContract(plan *models.KafkaInstanceResourceModel) diag.Diagnostics {
+	var diagnostics diag.Diagnostics
+	if plan == nil || plan.ComputeSpecs == nil {
+		return diagnostics
+	}
+
+	dnsZoneType, known := knownStringValue(plan.ComputeSpecs.DnsZoneType)
+	if !known || !strings.EqualFold(dnsZoneType, "PUBLIC") {
+		return diagnostics
+	}
+	if plan.ComputeSpecs.DnsZone.IsUnknown() || !isStringValueSet(plan.ComputeSpecs.DnsZone) {
+		return diagnostics
+	}
+
+	diagnostics.AddError(
+		"Invalid Configuration",
+		"compute_specs.dns_zone must be omitted when compute_specs.dns_zone_type is PUBLIC. PUBLIC instances use the Home-managed shared public DNS zone.",
+	)
 	return diagnostics
 }
 

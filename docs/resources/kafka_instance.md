@@ -207,21 +207,21 @@ Changes to authentication methods require instance replacement.
 - `transit_encryption_modes` (Set of String) Configure data transmission encryption. Supported values:
 
 	* `plaintext` - No encryption. Only supported in VPC networks. Compatible with PLAINTEXT and SASL authentication protocols
-	* `tls` - TLS encrypted transmission. Requires trusted CA certificates and server certificates
+	* `tls` - TLS encrypted transmission. PRIVATE DNS zones require trusted CA certificates and user-provided server certificates. PUBLIC managed DNS zones use server certificates managed by Home
 
 Changes to encryption modes require instance replacement.
 
 Optional:
 
-- `certificate_authority` (String) The trusted CA certificate chain in PEM format used by AutoMQ to verify the validity of both server and client certificates. Required when `mtls` authentication method is enabled.
-- `certificate_chain` (String) The server certificate chain in PEM format issued by the CA. AutoMQ will deploy the instance with this certificate. Required when `mtls` authentication method is enabled.
+- `certificate_authority` (String) The trusted CA certificate chain in PEM format used by AutoMQ to verify server and client certificates. Required when `mtls` authentication is enabled. For PUBLIC managed DNS zones, this remains the optional user-provided CA for mTLS.
+- `certificate_chain` (String) The user-provided server certificate chain in PEM format issued by the CA. Required for TLS on PRIVATE DNS zones. For PUBLIC managed DNS zones, Home provides the server certificate and this field is not required.
 - `data_encryption_mode` (String) The encryption mode used to protect data stored in AutoMQ using cloud provider's storage encryption capabilities. Supported values:
 
 	* `NONE` - No encryption (default)
 	* `CPMK` - Cloud Provider Managed Key encryption using cloud provider's KMS service
 
 Changes to encryption mode require instance replacement.
-- `private_key` (String) The private key in PEM format corresponding to the server certificate. AutoMQ will deploy the instance with this key. Required when `mtls` authentication method is enabled.
+- `private_key` (String) The user-provided private key in PEM format corresponding to the server certificate. Required for TLS on PRIVATE DNS zones. For PUBLIC managed DNS zones, Home provides the server private key and this field is not required.
 - `tls_hostname_validation_enabled` (Boolean) Enable TLS hostname validation when AutoMQ brokers terminate TLS. Defaults to true. Changing this setting requires recreating the instance.
 
 

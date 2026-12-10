@@ -1185,6 +1185,9 @@ func FlattenKafkaInstanceModel(ctx context.Context, instance *client.InstanceVO,
 		resource.ComputeSpecs.VPCID = coalesceStringAttr(instance.Spec.Vpc, prevVpc)
 		resource.ComputeSpecs.DnsZone = coalesceStringAttr(instance.Spec.DnsZone, prevDnsZone)
 		resource.ComputeSpecs.DnsZoneType = coalesceStringAttr(instance.Spec.DnsZoneType, prevDnsZoneType)
+		if resource.ComputeSpecs.DnsZoneType.IsNull() {
+			resource.ComputeSpecs.DnsZoneType = types.StringValue("PRIVATE")
+		}
 		resource.ComputeSpecs.KubernetesClusterID = coalesceStringAttr(instance.Spec.KubernetesClusterId, prevClusterID)
 		resource.ComputeSpecs.KubernetesNamespace = coalesceStringAttr(instance.Spec.KubernetesNamespace, prevNamespace)
 		resource.ComputeSpecs.KubernetesServiceAcct = coalesceStringAttr(instance.Spec.KubernetesServiceAccount, prevServiceAccount)

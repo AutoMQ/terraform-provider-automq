@@ -450,34 +450,66 @@ func testFlattenKafkaInstanceModelKeyPair(t *testing.T) {
 }
 
 func testFlattenKafkaInstanceModelDnsZoneType(t *testing.T) {
-	resource := &KafkaInstanceResourceModel{
-		Name:    types.StringValue("dns-zone-type-instance"),
-		Version: types.StringValue("1.0.0"),
-		ComputeSpecs: &ComputeSpecsModel{
-			DnsZoneType: types.StringValue("PUBLIC"),
-		},
-	}
-	instance := &client.InstanceVO{
-		InstanceId: strPtr("dns-zone-type-instance"),
-		Spec: &client.SpecificationVO{
-			DnsZoneType: strPtr("PUBLIC"),
-		},
-	}
+	t.Run("public api value round trips through expand and flatten", func(t *testing.T) {
+		resource := &KafkaInstanceResourceModel{
+			Name:    types.StringValue("dns-zone-type-instance"),
+			Version: types.StringValue("1.0.0"),
+			ComputeSpecs: &ComputeSpecsModel{
+				DnsZoneType: types.StringValue("PUBLIC"),
+			},
+		}
+		instance := &client.InstanceVO{
+			InstanceId: strPtr("dns-zone-type-instance"),
+			Spec: &client.SpecificationVO{
+				DnsZoneType: strPtr("PUBLIC"),
+			},
+		}
 
-	request := &client.InstanceCreateParam{}
-	if err := ExpandKafkaInstanceResource(context.Background(), *resource, request); err != nil {
-		t.Fatalf("ExpandKafkaInstanceResource returned error: %v", err)
-	}
-	if request.Spec.DnsZoneType == nil || *request.Spec.DnsZoneType != "PUBLIC" {
-		t.Fatalf("expected PUBLIC dns zone type in create request, got %v", request.Spec.DnsZoneType)
-	}
+		request := &client.InstanceCreateParam{}
+		if err := ExpandKafkaInstanceResource(context.Background(), *resource, request); err != nil {
+			t.Fatalf("ExpandKafkaInstanceResource returned error: %v", err)
+		}
+		if request.Spec.DnsZoneType == nil || *request.Spec.DnsZoneType != "PUBLIC" {
+			t.Fatalf("expected PUBLIC dns zone type in create request, got %v", request.Spec.DnsZoneType)
+		}
 
-	flattened := &KafkaInstanceResourceModel{}
-	diags := FlattenKafkaInstanceModel(context.Background(), instance, flattened)
-	assert.False(t, diags.HasError())
-	if assert.NotNil(t, flattened.ComputeSpecs) {
-		assert.Equal(t, types.StringValue("PUBLIC"), flattened.ComputeSpecs.DnsZoneType)
-	}
+		flattened := &KafkaInstanceResourceModel{}
+		diags := FlattenKafkaInstanceModel(context.Background(), instance, flattened)
+		assert.False(t, diags.HasError())
+		if assert.NotNil(t, flattened.ComputeSpecs) {
+			assert.Equal(t, types.StringValue("PUBLIC"), flattened.ComputeSpecs.DnsZoneType)
+		}
+	})
+
+	t.Run("private api value is preserved", func(t *testing.T) {
+		instance := &client.InstanceVO{
+			InstanceId: strPtr("private-dns-zone-type-instance"),
+			Spec: &client.SpecificationVO{
+				DnsZoneType: strPtr("PRIVATE"),
+			},
+		}
+
+		flattened := &KafkaInstanceResourceModel{}
+		diags := FlattenKafkaInstanceModel(context.Background(), instance, flattened)
+		assert.False(t, diags.HasError())
+		if assert.NotNil(t, flattened.ComputeSpecs) {
+			assert.Equal(t, types.StringValue("PRIVATE"), flattened.ComputeSpecs.DnsZoneType)
+		}
+	})
+
+	t.Run("missing api value defaults to private", func(t *testing.T) {
+		instance := &client.InstanceVO{
+			InstanceId: strPtr("legacy-dns-zone-type-instance"),
+			Spec:       &client.SpecificationVO{},
+		}
+
+		flattened := &KafkaInstanceResourceModel{}
+		diags := FlattenKafkaInstanceModel(context.Background(), instance, flattened)
+		assert.False(t, diags.HasError())
+		if assert.NotNil(t, flattened.ComputeSpecs) {
+			assert.Equal(t, types.StringValue("PRIVATE"), flattened.ComputeSpecs.DnsZoneType)
+		}
+	})
 }
 
 func testFlattenKafkaInstanceModelDnsZoneTypePreservesPreviousState(t *testing.T) {

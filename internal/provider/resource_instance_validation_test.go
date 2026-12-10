@@ -824,6 +824,53 @@ func TestDnsZoneTypeSchema(t *testing.T) {
 	}
 }
 
+func TestDnsZoneContractValidation(t *testing.T) {
+	tests := []struct {
+		name        string
+		dnsZoneType types.String
+		dnsZone     types.String
+		wantError   bool
+	}{
+		{
+			name:        "public with explicit zone is rejected",
+			dnsZoneType: types.StringValue("PUBLIC"),
+			dnsZone:     types.StringValue("example.internal"),
+			wantError:   true,
+		},
+		{
+			name:        "public without zone is accepted",
+			dnsZoneType: types.StringValue("PUBLIC"),
+			dnsZone:     types.StringNull(),
+		},
+		{
+			name:        "public with unknown zone is deferred",
+			dnsZoneType: types.StringValue("PUBLIC"),
+			dnsZone:     types.StringUnknown(),
+		},
+		{
+			name:        "private with explicit zone is accepted",
+			dnsZoneType: types.StringValue("PRIVATE"),
+			dnsZone:     types.StringValue("example.internal"),
+		},
+	}
+
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			plan := newValidUsageBasedIAASPlan()
+			plan.ComputeSpecs.DnsZoneType = test.dnsZoneType
+			plan.ComputeSpecs.DnsZone = test.dnsZone
+
+			diags := validateInstanceContract(context.Background(), &plan)
+			if test.wantError && !diags.HasError() {
+				t.Fatalf("expected PUBLIC dns zone validation error")
+			}
+			if !test.wantError && diags.HasError() {
+				t.Fatalf("unexpected diagnostics: %v", diags)
+			}
+		})
+	}
+}
+
 func getKafkaInstanceResourceSchema(t *testing.T) schema.Schema {
 	t.Helper()
 	resIface := NewKafkaInstanceResource()
