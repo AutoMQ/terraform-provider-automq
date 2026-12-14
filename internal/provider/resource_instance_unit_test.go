@@ -832,13 +832,18 @@ func TestInstanceMapPlans(t *testing.T) {
 	var schemaResp resource.SchemaResponse
 	(&KafkaInstanceResource{}).Schema(ctx, resource.SchemaRequest{}, &schemaResp)
 	attrs := schemaResp.Schema.Attributes
-	features := attrs["features"].(schema.SingleNestedAttribute)
+	features, ok := attrs["features"].(schema.SingleNestedAttribute)
+	require.True(t, ok)
+	tags, ok := attrs["tags"].(schema.MapAttribute)
+	require.True(t, ok)
+	configs, ok := features.Attributes["instance_configs"].(schema.MapAttribute)
+	require.True(t, ok)
 	null := types.MapNull(types.StringType)
 	empty := types.MapValueMust(types.StringType, nil)
 	value := types.MapValueMust(types.StringType, map[string]attr.Value{"key": types.StringValue("value")})
 	unknown := types.MapUnknown(types.StringType)
 	raw := tftypes.NewValue(tftypes.Object{AttributeTypes: map[string]tftypes.Type{}}, map[string]tftypes.Value{})
-	for name, a := range map[string]schema.MapAttribute{"tags": attrs["tags"].(schema.MapAttribute), "instance_configs": features.Attributes["instance_configs"].(schema.MapAttribute)} {
+	for name, a := range map[string]schema.MapAttribute{"tags": tags, "instance_configs": configs} {
 		require.True(t, a.Computed)
 		for _, tc := range []struct {
 			name                string
