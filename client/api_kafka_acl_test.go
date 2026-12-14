@@ -174,7 +174,7 @@ func TestCreateKafkaAclEmptyList(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		requests++
 		assert.Equal(t, http.MethodPost, r.Method)
-		json.NewEncoder(w).Encode(PageNumResultKafkaAclBindingVO{List: []KafkaAclBindingVO{}})
+		assert.NoError(t, json.NewEncoder(w).Encode(PageNumResultKafkaAclBindingVO{List: []KafkaAclBindingVO{}}))
 	}))
 	defer server.Close()
 	ctx := context.WithValue(context.Background(), EnvIdKey, "env-test")
