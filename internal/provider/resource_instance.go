@@ -650,7 +650,7 @@ func (r *KafkaInstanceResource) Schema(ctx context.Context, req resource.SchemaR
 						},
 						"protocol": schema.StringAttribute{
 							Computed:            true,
-							MarkdownDescription: "The protocol of endpoint. Currently support `PLAINTEXT` and `SASL_PLAINTEXT`.",
+							MarkdownDescription: "Kafka security protocol used by the endpoint. Possible values are `PLAINTEXT`, `SSL`, `SASL_PLAINTEXT`, and `SASL_SSL`.",
 						},
 						"mechanisms": schema.StringAttribute{
 							Computed:            true,

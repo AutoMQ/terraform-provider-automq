@@ -287,7 +287,7 @@ Read-Only:
 - `display_name` (String) The name of endpoint
 - `mechanisms` (String) The supported mechanisms of endpoint. Currently support `PLAIN`, `SCRAM-SHA-256`, `SCRAM-SHA-512`.
 - `network_type` (String) The network type of endpoint. Currently support `VPC` and `INTERNET`. `VPC` type is generally used for internal network access, while `INTERNET` type is used for accessing the AutoMQ cluster from the internet.
-- `protocol` (String) The protocol of endpoint. Currently support `PLAINTEXT` and `SASL_PLAINTEXT`.
+- `protocol` (String) Kafka security protocol used by the endpoint. Possible values are `PLAINTEXT`, `SSL`, `SASL_PLAINTEXT`, and `SASL_SSL`.
 
 ## Import
 
