@@ -169,48 +169,12 @@ func newTestKafkaAcl(host, resourceName, patternType, operationGroup string) Kaf
 	}
 }
 
-func TestKafkaAclRecreate(t *testing.T) {
-	exact := newTestKafkaAcl("*", "orders", "LITERAL", "PRODUCE")
-	other := newTestKafkaAcl("*", "orders", "PREFIXED", "PRODUCE")
-	var reads int
+func TestCreateKafkaAclEmptyList(t *testing.T) {
+	var requests int
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		page := PageNumResultKafkaAclBindingVO{List: []KafkaAclBindingVO{}}
-		if r.Method == "GET" {
-			reads++
-			page.List = append(page.List, other)
-			if reads == 1 || reads >= 5 {
-				page.List = append(page.List, exact)
-			}
-		} else if r.URL.Path == "/api/v1/instances/kf-test/acls" {
-			assert.GreaterOrEqual(t, reads, 3)
-		}
-		json.NewEncoder(w).Encode(page)
-	}))
-	defer server.Close()
-	ctx := context.WithValue(context.Background(), EnvIdKey, "env-test")
-	api, err := NewClient(ctx, server.URL, AuthCredentials{AccessKeyID: "key", SecretAccessKey: "secret"})
-	require.NoError(t, err)
-	target, err := ParseKafkaAclImportIdentity("orders-writer|TOPIC|ALLOW|orders|LITERAL|PRODUCE")
-	require.NoError(t, err)
-	params := KafkaAclBindingParams{Params: []KafkaAclBindingParam{target}}
-	require.NoError(t, api.DeleteKafkaAcls(ctx, "kf-test", params))
-	got, err := api.CreateKafkaAcls(ctx, "kf-test", params)
-	require.NoError(t, err)
-	assert.Equal(t, &exact, got)
-}
-
-func TestKafkaAclCreateRejectsTransientOldBinding(t *testing.T) {
-	t.Parallel()
-	reads := 0
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		page := PageNumResultKafkaAclBindingVO{List: []KafkaAclBindingVO{}}
-		if r.Method == http.MethodGet {
-			reads++
-			if reads == 1 {
-				page.List = append(page.List, newTestKafkaAcl("*", "orders", "LITERAL", "PRODUCE"))
-			}
-		}
-		json.NewEncoder(w).Encode(page)
+		requests++
+		assert.Equal(t, http.MethodPost, r.Method)
+		json.NewEncoder(w).Encode(PageNumResultKafkaAclBindingVO{List: []KafkaAclBindingVO{}})
 	}))
 	defer server.Close()
 	ctx := context.WithValue(context.Background(), EnvIdKey, "env-test")
@@ -219,7 +183,10 @@ func TestKafkaAclCreateRejectsTransientOldBinding(t *testing.T) {
 	target, err := ParseKafkaAclImportIdentity("orders-writer|TOPIC|ALLOW|orders|LITERAL|PRODUCE")
 	require.NoError(t, err)
 	got, err := api.CreateKafkaAcls(ctx, "kf-test", KafkaAclBindingParams{Params: []KafkaAclBindingParam{target}})
-	require.Nil(t, got)
-	require.ErrorContains(t, err, "after 10 reads")
-	assert.ErrorContains(t, err, "orders-writer")
+	assert.Equal(t, 1, requests)
+	assert.Nil(t, got)
+	require.ErrorContains(t, err, "cannot confirm ACL creation")
+	assert.NotContains(t, err.Error(), "404")
+	assert.ErrorContains(t, err, "retry")
+	assert.ErrorContains(t, err, "import")
 }

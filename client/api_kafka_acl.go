@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"strconv"
-	"time"
 )
 
 const (
@@ -14,9 +13,6 @@ const (
 )
 
 func (c *Client) CreateKafkaAcls(ctx context.Context, instanceId string, param KafkaAclBindingParams) (*KafkaAclBindingVO, error) {
-	if len(param.Params) == 0 {
-		return nil, fmt.Errorf("missing ACL binding")
-	}
 	body, err := c.Post(ctx, fmt.Sprintf(KafkaAclPath, instanceId), param)
 	if err != nil {
 		return nil, err
@@ -26,13 +22,10 @@ func (c *Client) CreateKafkaAcls(ctx context.Context, instanceId string, param K
 	if err != nil {
 		return nil, err
 	}
-	target := param.Params[0]
-	for i := range acl.List {
-		if kafkaAclMatches(acl.List[i], target) {
-			return &acl.List[i], nil
-		}
+	if len(acl.List) == 0 {
+		return nil, fmt.Errorf("cannot confirm ACL creation because CMP returned no new bindings. Check existing ACLs. If deletion is pending, wait for it to finish and retry. If the intended ACL already exists, import it into Terraform")
 	}
-	return c.waitKafkaAcl(ctx, instanceId, target, true)
+	return &acl.List[0], nil
 }
 
 func (c *Client) DeleteKafkaAcls(ctx context.Context, instanceId string, param KafkaAclBindingParams) error {
@@ -40,56 +33,10 @@ func (c *Client) DeleteKafkaAcls(ctx context.Context, instanceId string, param K
 	if err != nil {
 		return err
 	}
-	for _, target := range param.Params {
-		if _, err := c.waitKafkaAcl(ctx, instanceId, target, false); err != nil {
-			return err
-		}
-	}
 	return nil
 }
 
-// Require consecutive observations because a stale read can still show a deleted binding.
-func (c *Client) waitKafkaAcl(ctx context.Context, instance string, target KafkaAclBindingParam, present bool) (*KafkaAclBindingVO, error) {
-	const attempts = 10
-	stable := 0
-	for i := 0; i < attempts; i++ {
-		if i > 0 {
-			select {
-			case <-ctx.Done():
-				return nil, ctx.Err()
-			case <-time.After(min(125*time.Millisecond<<i, 2*time.Second)):
-			}
-		}
-		acl, err := c.lookupKafkaAcl(ctx, instance, target)
-		if err != nil {
-			return nil, fmt.Errorf("confirm ACL on %s: %w", instance, err)
-		}
-		if (acl != nil) == present {
-			stable++
-			if stable == 2 {
-				return acl, nil
-			}
-		} else {
-			stable = 0
-		}
-	}
-	state := "absent after delete"
-	if present {
-		state = "present after create returned no matching binding"
-	}
-	identity, _ := FormatKafkaAclImportIdentity(target)
-	return nil, fmt.Errorf("could not confirm ACL %q on %s was %s after %d reads", identity, instance, state, attempts)
-}
-
 func (c *Client) GetKafkaAcl(ctx context.Context, instanceId string, target KafkaAclBindingParam) (*KafkaAclBindingVO, error) {
-	acl, err := c.lookupKafkaAcl(ctx, instanceId, target)
-	if acl == nil && err == nil {
-		return nil, &ErrorResponse{Code: 404, ErrorMessage: "acl not found"}
-	}
-	return acl, err
-}
-
-func (c *Client) lookupKafkaAcl(ctx context.Context, instanceId string, target KafkaAclBindingParam) (*KafkaAclBindingVO, error) {
 	const pageSize = 100
 	matches := make([]KafkaAclBindingVO, 0, 1)
 	queryParams := map[string]string{
@@ -126,7 +73,7 @@ func (c *Client) lookupKafkaAcl(ctx context.Context, instanceId string, target K
 	}
 	switch len(matches) {
 	case 0:
-		return nil, nil
+		return nil, &ErrorResponse{Code: 404, ErrorMessage: "acl not found"}
 	case 1:
 		return &matches[0], nil
 	default:
