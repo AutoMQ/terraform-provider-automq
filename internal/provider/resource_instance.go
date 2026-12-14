@@ -134,8 +134,9 @@ func (r *KafkaInstanceResource) Schema(ctx context.Context, req resource.SchemaR
 			"tags": schema.MapAttribute{
 				ElementType:         types.StringType,
 				Optional:            true,
+				Computed:            true,
 				MarkdownDescription: "A map of tags to assign to the Kafka instance. Tags are key-value pairs that help you identify and organize your resources. Once set, tags cannot be modified.",
-				PlanModifiers:       []planmodifier.Map{mapplanmodifier.RequiresReplace()},
+				PlanModifiers:       []planmodifier.Map{preserveEmptyInstanceMap{}, mapplanmodifier.RequiresReplace()},
 			},
 			"compute_specs": schema.SingleNestedAttribute{
 				Required:            true,
@@ -441,6 +442,8 @@ func (r *KafkaInstanceResource) Schema(ctx context.Context, req resource.SchemaR
 						ElementType:         types.StringType,
 						MarkdownDescription: "Additional configuration for the Kafka Instance. The currently supported parameters can be set by referring to the [documentation](https://docs.automq.com/automq-cloud/using-automq-for-kafka/restrictions#instance-level-configuration).",
 						Optional:            true,
+						Computed:            true,
+						PlanModifiers:       []planmodifier.Map{preserveEmptyInstanceMap{}},
 					},
 					"security": schema.SingleNestedAttribute{
 						Required: true,
@@ -1834,3 +1837,24 @@ func int64AttrEqual(plan, state types.Int64) bool {
 }
 
 var waitForKafkaClusterToProvisionFunc = framework.WaitForKafkaClusterToProvision
+
+// Import seeds typed empty maps. Keep them when configuration omits the
+// attribute so RequiresReplace only sees actual tag changes.
+type preserveEmptyInstanceMap struct{}
+
+func (preserveEmptyInstanceMap) Description(context.Context) string {
+	return "Keep an empty instance map when omitted from configuration."
+}
+func (m preserveEmptyInstanceMap) MarkdownDescription(ctx context.Context) string {
+	return m.Description(ctx)
+}
+func (preserveEmptyInstanceMap) PlanModifyMap(_ context.Context, req planmodifier.MapRequest, resp *planmodifier.MapResponse) {
+	if req.Plan.Raw.IsNull() || !req.ConfigValue.IsNull() {
+		return
+	}
+	// Preserve removal semantics for previously configured non-empty maps.
+	resp.PlanValue = req.ConfigValue
+	if !req.StateValue.IsUnknown() && len(req.StateValue.Elements()) == 0 {
+		resp.PlanValue = req.StateValue
+	}
+}

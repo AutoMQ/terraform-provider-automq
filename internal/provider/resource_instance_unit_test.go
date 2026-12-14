@@ -10,6 +10,8 @@ import (
 	"github.com/hashicorp/terraform-plugin-framework/attr"
 	"github.com/hashicorp/terraform-plugin-framework/diag"
 	"github.com/hashicorp/terraform-plugin-framework/resource"
+	"github.com/hashicorp/terraform-plugin-framework/resource/schema"
+	"github.com/hashicorp/terraform-plugin-framework/resource/schema/planmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/tfsdk"
 	"github.com/hashicorp/terraform-plugin-framework/types"
 	"github.com/hashicorp/terraform-plugin-go/tftypes"
@@ -650,6 +652,8 @@ func TestInstanceRefreshState(t *testing.T) {
 		found, diags := refreshKafkaInstanceState(context.Background(), instanceResource, "inst-imported", &state)
 		require.True(t, found)
 		require.False(t, diags.HasError(), "unexpected refresh diagnostics: %v", diags)
+		assert.Equal(t, types.MapValueMust(types.StringType, map[string]attr.Value{}), state.Tags)
+		assert.Equal(t, types.MapValueMust(types.StringType, map[string]attr.Value{}), state.Features.InstanceConfigs)
 		writeDiags := importResp.State.Set(context.Background(), &state)
 		require.False(t, writeDiags.HasError(), "import refresh state write failed: %v", writeDiags)
 	})
@@ -821,4 +825,38 @@ func mustStringMap(values map[string]string) types.Map {
 		attrs[key] = types.StringValue(value)
 	}
 	return types.MapValueMust(types.StringType, attrs)
+}
+
+func TestInstanceMapPlans(t *testing.T) {
+	ctx := context.Background()
+	var schemaResp resource.SchemaResponse
+	(&KafkaInstanceResource{}).Schema(ctx, resource.SchemaRequest{}, &schemaResp)
+	attrs := schemaResp.Schema.Attributes
+	features := attrs["features"].(schema.SingleNestedAttribute)
+	null := types.MapNull(types.StringType)
+	empty := types.MapValueMust(types.StringType, nil)
+	value := types.MapValueMust(types.StringType, map[string]attr.Value{"key": types.StringValue("value")})
+	unknown := types.MapUnknown(types.StringType)
+	raw := tftypes.NewValue(tftypes.Object{AttributeTypes: map[string]tftypes.Type{}}, map[string]tftypes.Value{})
+	for name, a := range map[string]schema.MapAttribute{"tags": attrs["tags"].(schema.MapAttribute), "instance_configs": features.Attributes["instance_configs"].(schema.MapAttribute)} {
+		require.True(t, a.Computed)
+		for _, tc := range []struct {
+			name                string
+			state, config, want types.Map
+			changed             bool
+		}{
+			{"omitted", empty, null, empty, false}, {"explicit empty", empty, empty, empty, false}, {"add", empty, value, value, true}, {"remove", value, null, null, true}, {"clear", value, empty, empty, true}, {"unknown", empty, unknown, unknown, true},
+		} {
+			t.Run(name+"/"+tc.name, func(t *testing.T) {
+				req := planmodifier.MapRequest{State: tfsdk.State{Raw: raw}, Plan: tfsdk.Plan{Raw: raw}, StateValue: tc.state, ConfigValue: tc.config, PlanValue: tc.config}
+				resp := planmodifier.MapResponse{PlanValue: req.PlanValue}
+				for _, m := range a.PlanModifiers {
+					m.PlanModifyMap(ctx, req, &resp)
+					req.PlanValue = resp.PlanValue
+				}
+				assert.Equal(t, tc.want, resp.PlanValue)
+				assert.Equal(t, name == "tags" && tc.changed, resp.RequiresReplace)
+			})
+		}
+	}
 }
