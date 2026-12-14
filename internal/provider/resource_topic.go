@@ -24,6 +24,7 @@ import (
 
 // Ensure provider defined types fully satisfy framework interfaces.
 var _ resource.Resource = &KafkaTopicResource{}
+var _ resource.ResourceWithModifyPlan = &KafkaTopicResource{}
 var _ resource.ResourceWithImportState = &KafkaTopicResource{}
 
 func NewKafkaTopicResource() resource.Resource {
@@ -283,4 +284,32 @@ func ReadKafkaTopic(ctx context.Context, r *KafkaTopicResource, instanceId, topi
 		return diag.Diagnostics{diag.NewErrorDiagnostic("Client Error", fmt.Sprintf("Unable to get Kafka topic %q, got nil response", topicId))}
 	}
 	return models.FlattenKafkaTopic(out, data)
+}
+
+func (r *KafkaTopicResource) ModifyPlan(ctx context.Context, req resource.ModifyPlanRequest, resp *resource.ModifyPlanResponse) {
+	if req.State.Raw.IsNull() || req.Plan.Raw.IsNull() {
+		return
+	}
+	var state, plan models.KafkaTopicResourceModel
+	resp.Diagnostics.Append(req.State.Get(ctx, &state)...)
+	resp.Diagnostics.Append(req.Plan.Get(ctx, &plan)...)
+	if resp.Diagnostics.HasError() {
+		return
+	}
+
+	// ModifyPlan doesn't receive attribute-level replacement decisions.
+	// Only compare counts for the same environment, instance and topic.
+	if plan.EnvironmentID.IsUnknown() || plan.KafkaInstance.IsUnknown() || plan.Name.IsUnknown() ||
+		!plan.EnvironmentID.Equal(state.EnvironmentID) || !plan.KafkaInstance.Equal(state.KafkaInstance) || !plan.Name.Equal(state.Name) {
+		return
+	}
+	if plan.Partition.IsNull() || plan.Partition.IsUnknown() || state.Partition.IsNull() || state.Partition.IsUnknown() {
+		return
+	}
+	current, planned := state.Partition.ValueInt64(), plan.Partition.ValueInt64()
+	if planned < current {
+		// Terraform does not tell us about -replace, so an error could block a valid replacement.
+		resp.Diagnostics.AddAttributeWarning(path.Root("partition"), "Topic partitions can only increase in place",
+			fmt.Sprintf("Reducing the partition count from %d to %d in place will fail. Set partition to %d or more to keep this topic.", current, planned, current))
+	}
 }
