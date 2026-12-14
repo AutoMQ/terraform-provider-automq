@@ -97,7 +97,7 @@ resource "automq_kafka_acl" "transaction" {
 - `operation_group` (String) Set the authorized operation group. `TOPIC` supports `ALL`, `PRODUCE`, `CONSUME`, and `DESCRIBE`; `GROUP` and `CLUSTER` support `ALL` and `DESCRIBE`; `TRANSACTIONAL_ID` supports only `ALL`. `DESCRIBE` grants Kafka `DESCRIBE` and, for topics and clusters, `DESCRIBE_CONFIGS`. It does not grant message read or resource modification permissions.
 - `pattern_type` (String) Set the resource name matching pattern, supporting `LITERAL` and `PREFIXED`. `LITERAL` represents exact matching, while `PREFIXED` represents prefix matching.
 - `principal` (String) Set the authorized target principal, which currently supports Kafka User type principals, i.e., `User:xxxx`. Specify the Kafka user name. Principal must start with `User:` and correspond to an `automq_kafka_user` resource.
-- `resource_name` (String) The target resource name for Kafka ACL authorization, can be a specific resource name or a resource name prefix (when using prefix matching, only the prefix needs to be provided without ending with `*`). If only `*` is specified, it represents all resources.
+- `resource_name` (String) The target resource name for Kafka ACL authorization, can be a specific resource name or a resource name prefix (when using prefix matching, only the prefix needs to be provided without ending with `*`). For `CLUSTER`, use `kafka-cluster`. For other resource types, `*` represents all resources.
 - `resource_type` (String) The Kafka ACL authorized resource types, currently support `CLUSTER`, `TOPIC`, `GROUP` and `TRANSACTIONAL_ID`.
 
 ### Optional

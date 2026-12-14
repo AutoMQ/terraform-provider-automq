@@ -168,3 +168,25 @@ func newTestKafkaAcl(host, resourceName, patternType, operationGroup string) Kaf
 		},
 	}
 }
+
+func TestCreateKafkaAclEmptyList(t *testing.T) {
+	var requests int
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requests++
+		assert.Equal(t, http.MethodPost, r.Method)
+		assert.NoError(t, json.NewEncoder(w).Encode(PageNumResultKafkaAclBindingVO{List: []KafkaAclBindingVO{}}))
+	}))
+	defer server.Close()
+	ctx := context.WithValue(context.Background(), EnvIdKey, "env-test")
+	api, err := NewClient(ctx, server.URL, AuthCredentials{AccessKeyID: "key", SecretAccessKey: "secret"})
+	require.NoError(t, err)
+	target, err := ParseKafkaAclImportIdentity("orders-writer|TOPIC|ALLOW|orders|LITERAL|PRODUCE")
+	require.NoError(t, err)
+	got, err := api.CreateKafkaAcls(ctx, "kf-test", KafkaAclBindingParams{Params: []KafkaAclBindingParam{target}})
+	assert.Equal(t, 1, requests)
+	assert.Nil(t, got)
+	require.ErrorContains(t, err, "cannot confirm ACL creation")
+	assert.NotContains(t, err.Error(), "404")
+	assert.ErrorContains(t, err, "retry")
+	assert.ErrorContains(t, err, "import")
+}

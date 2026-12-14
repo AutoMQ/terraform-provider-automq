@@ -23,7 +23,7 @@ func (c *Client) CreateKafkaAcls(ctx context.Context, instanceId string, param K
 		return nil, err
 	}
 	if len(acl.List) == 0 {
-		return nil, &ErrorResponse{Code: 404, ErrorMessage: "acl not found"}
+		return nil, fmt.Errorf("cannot confirm ACL creation because CMP returned no new bindings. Check existing ACLs. If deletion is pending, wait for it to finish and retry. If the intended ACL already exists, import it into Terraform")
 	}
 	return &acl.List[0], nil
 }
