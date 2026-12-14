@@ -3,6 +3,7 @@ package provider
 import (
 	"context"
 	"encoding/json"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"terraform-provider-automq/client"
@@ -160,5 +161,43 @@ func newProviderTestKafkaAcl(user, host, resourceType, resourceName, patternType
 			Name:         resourceName,
 			PatternType:  patternType,
 		},
+	}
+}
+
+func TestKafkaAclResourceName(t *testing.T) {
+	ctx := context.Background()
+	r := &KafkaAclResource{}
+	var schema resource.SchemaResponse
+	r.Schema(ctx, resource.SchemaRequest{}, &schema)
+	for _, tc := range []struct {
+		kind, name any
+		invalid    bool
+	}{
+		{"CLUSTER", "*", true},
+		{"CLUSTER", "custom", true},
+		{"CLUSTER", "kafka-cluster", false},
+		{"CLUSTER", tftypes.UnknownValue, false}, {tftypes.UnknownValue, "*", false},
+		{"GROUP", "*", false},
+		{"TOPIC", "*", false},
+		{"TRANSACTIONAL_ID", "*", false},
+	} {
+		values := map[string]tftypes.Value{}
+		for key := range schema.Schema.Attributes {
+			values[key] = tftypes.NewValue(tftypes.String, nil)
+		}
+		values["resource_type"] = tftypes.NewValue(tftypes.String, tc.kind)
+		values["resource_name"] = tftypes.NewValue(tftypes.String, tc.name)
+		raw := tftypes.NewValue(schema.Schema.Type().TerraformType(ctx), values)
+		var resp resource.ValidateConfigResponse
+		r.ValidateConfig(ctx, resource.ValidateConfigRequest{Config: tfsdk.Config{Schema: schema.Schema, Raw: raw}}, &resp)
+		assert.Equal(t, tc.invalid, resp.Diagnostics.HasError(), "%v", tc)
+
+		priorValues := maps.Clone(values)
+		priorValues["resource_type"] = tftypes.NewValue(tftypes.String, "TOPIC")
+		for _, prior := range []tftypes.Value{tftypes.NewValue(raw.Type(), nil), tftypes.NewValue(raw.Type(), priorValues)} {
+			var result resource.ModifyPlanResponse
+			r.ModifyPlan(ctx, resource.ModifyPlanRequest{State: tfsdk.State{Schema: schema.Schema, Raw: prior}, Plan: tfsdk.Plan{Schema: schema.Schema, Raw: raw}}, &result)
+			assert.Equal(t, tc.invalid, result.Diagnostics.HasError(), "%v", tc)
+		}
 	}
 }

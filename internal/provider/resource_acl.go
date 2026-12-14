@@ -38,7 +38,27 @@ func (r *KafkaAclResource) ValidateConfig(ctx context.Context, req resource.Vali
 	if resp.Diagnostics.HasError() {
 		return
 	}
+	resp.Diagnostics.Append(validateKafkaAclName(config)...)
 	resp.Diagnostics.Append(validateKafkaAclOperationGroup(config.ResourceType, config.OperationGroup)...)
+}
+
+func validateKafkaAclName(data models.KafkaAclResourceModel) diag.Diagnostics {
+	name := data.ResourceName
+	if data.ResourceType.ValueString() == "CLUSTER" && !name.IsNull() && !name.IsUnknown() && name.ValueString() != "kafka-cluster" {
+		return diag.Diagnostics{diag.NewAttributeErrorDiagnostic(path.Root("resource_name"), "Invalid Kafka ACL resource name", "When resource_type is CLUSTER, resource_name must be kafka-cluster.")}
+	}
+	return nil
+}
+
+func (r *KafkaAclResource) ModifyPlan(ctx context.Context, req resource.ModifyPlanRequest, resp *resource.ModifyPlanResponse) {
+	if req.Plan.Raw.IsNull() {
+		return
+	}
+	var plan models.KafkaAclResourceModel
+	resp.Diagnostics.Append(req.Plan.Get(ctx, &plan)...)
+	if !resp.Diagnostics.HasError() {
+		resp.Diagnostics.Append(validateKafkaAclName(plan)...)
+	}
 }
 
 func validateKafkaAclOperationGroup(resourceType, operationGroup types.String) diag.Diagnostics {
@@ -101,7 +121,7 @@ func (r *KafkaAclResource) Schema(ctx context.Context, req resource.SchemaReques
 				PlanModifiers: []planmodifier.String{stringplanmodifier.RequiresReplace()},
 			},
 			"resource_name": schema.StringAttribute{
-				MarkdownDescription: "The target resource name for Kafka ACL authorization, can be a specific resource name or a resource name prefix (when using prefix matching, only the prefix needs to be provided without ending with `*`). If only `*` is specified, it represents all resources.",
+				MarkdownDescription: "The target resource name for Kafka ACL authorization, can be a specific resource name or a resource name prefix (when using prefix matching, only the prefix needs to be provided without ending with `*`). For `CLUSTER`, use `kafka-cluster`. For other resource types, `*` represents all resources.",
 				Required:            true,
 				PlanModifiers:       []planmodifier.String{stringplanmodifier.RequiresReplace()},
 			},
@@ -163,19 +183,12 @@ func (r *KafkaAclResource) Create(ctx context.Context, req resource.CreateReques
 	if resp.Diagnostics.HasError() {
 		return
 	}
+	resp.Diagnostics.Append(validateKafkaAclName(plan)...)
 	resp.Diagnostics.Append(validateKafkaAclOperationGroup(plan.ResourceType, plan.OperationGroup)...)
 	if resp.Diagnostics.HasError() {
 		return
 	}
 	ctx = context.WithValue(ctx, client.EnvIdKey, plan.EnvironmentID.ValueString())
-
-	// check Param
-	if plan.PatternType.ValueString() == "CLUSTER" {
-		if plan.ResourceName.ValueString() != "kafka-cluster" {
-			resp.Diagnostics.AddError("Invalid Resource Name", "When resource type is CLUSTER, the resource name must be kafka-cluster.")
-			return
-		}
-	}
 
 	instance := plan.KafkaInstance.ValueString()
 	param := client.KafkaAclBindingParam{}
