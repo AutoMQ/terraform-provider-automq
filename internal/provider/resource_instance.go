@@ -30,6 +30,7 @@ import (
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/stringplanmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/schema/validator"
 	"github.com/hashicorp/terraform-plugin-framework/types"
+	"github.com/hashicorp/terraform-plugin-go/tftypes"
 	"github.com/hashicorp/terraform-plugin-log/tflog"
 )
 
@@ -37,6 +38,7 @@ import (
 var _ resource.Resource = &KafkaInstanceResource{}
 var _ resource.ResourceWithConfigure = &KafkaInstanceResource{}
 var _ resource.ResourceWithImportState = &KafkaInstanceResource{}
+var _ resource.ResourceWithModifyPlan = &KafkaInstanceResource{}
 var _ resource.ResourceWithValidateConfig = &KafkaInstanceResource{}
 
 func NewKafkaInstanceResource() resource.Resource {
@@ -104,6 +106,12 @@ func (r *KafkaInstanceResource) Schema(ctx context.Context, req resource.SchemaR
 			"Using the `automq_kafka_instance` resource type, you can create and manage Kafka instances, where each instance represents a physical cluster.",
 
 		Attributes: map[string]schema.Attribute{
+			"deletion_protection": schema.BoolAttribute{
+				MarkdownDescription: "Protects the instance from provider deletion once applied. Defaults to `false` for compatibility with existing configurations, imports and automated teardown. Apply `deletion_protection = true` before risky changes. Terraform can still plan replacements. At apply, prior state blocks deletion even after removing the resource from configuration. To destroy or replace it, restore the original configuration if needed, set `deletion_protection = false` and apply separately. Disabling protection, including by omitting this argument, must be the only change to this instance in that apply. Protection exists only in Terraform state. After state loss or import, apply the configuration again to enable protection. With create_before_destroy, Terraform may create a replacement before deletion of the protected instance is blocked. Console and API deletions are unaffected.",
+				Optional:            true,
+				Computed:            true,
+				Default:             booldefault.StaticBool(false),
+			},
 			"environment_id": schema.StringAttribute{
 				MarkdownDescription: "Target AutoMQ BYOC environment identifier (for example, `env-xxxxx`). The environment determines the cloud provider and region. Find the ID on the AutoMQ console System Settings page.",
 				Required:            true,
@@ -1072,6 +1080,45 @@ func validateMetricsExporterContract(metrics *models.MetricsExporterModel) diag.
 	return diagnostics
 }
 
+func (r *KafkaInstanceResource) ModifyPlan(ctx context.Context, req resource.ModifyPlanRequest, resp *resource.ModifyPlanResponse) {
+	if req.Plan.Raw.IsNull() || req.State.Raw.IsNull() {
+		return
+	}
+	// Timeouts are configuration-only. Older Terraform versions can carry the
+	// previous block into the proposed state after it has been removed.
+	timeoutPath := path.Root("timeouts")
+	var configured timeouts.Value
+	resp.Diagnostics.Append(req.Config.GetAttribute(ctx, timeoutPath, &configured)...)
+	if resp.Diagnostics.HasError() {
+		return
+	}
+	resp.Diagnostics.Append(resp.Plan.SetAttribute(ctx, timeoutPath, configured)...)
+	protection := path.Root("deletion_protection")
+	var prior, next types.Bool
+	resp.Diagnostics.Append(req.State.GetAttribute(ctx, protection, &prior)...)
+	resp.Diagnostics.Append(resp.Plan.GetAttribute(ctx, protection, &next)...)
+	if resp.Diagnostics.HasError() || !prior.ValueBool() || next.IsUnknown() || next.ValueBool() {
+		return
+	}
+	// A failed apply may still persist the state returned by Update. Never
+	// commit an unlock alongside a change that depends on CMP readback.
+	diffs, err := resp.Plan.Raw.Diff(req.State.Raw)
+	if err != nil {
+		resp.Diagnostics.AddError("Cannot compare instance changes", err.Error())
+		return
+	}
+	flag := tftypes.NewAttributePath().WithAttributeName("deletion_protection")
+	for _, diff := range diffs {
+		// Computed values become unknown during planning. Terraform runs
+		// ModifyPlan again with resolved configuration at apply time.
+		if diff.Path.Equal(flag) || (diff.Value1 != nil && !diff.Value1.IsKnown()) {
+			continue
+		}
+		resp.Diagnostics.AddAttributeError(protection, "Disable deletion protection separately", "Set deletion_protection to false and apply that change alone before making other changes to this instance.")
+		return
+	}
+}
+
 func (r *KafkaInstanceResource) ValidateConfig(ctx context.Context, req resource.ValidateConfigRequest, resp *resource.ValidateConfigResponse) {
 	var config models.KafkaInstanceResourceModel
 	resp.Diagnostics.Append(req.Config.Get(ctx, &config)...)
@@ -1160,6 +1207,10 @@ func (r *KafkaInstanceResource) Read(ctx context.Context, req resource.ReadReque
 	if resp.Diagnostics.HasError() {
 		return
 	}
+	// Older state has no deletion_protection attribute.
+	if state.DeletionProtection.IsNull() {
+		state.DeletionProtection = types.BoolValue(false)
+	}
 	ctx = context.WithValue(ctx, client.EnvIdKey, state.EnvironmentID.ValueString())
 	instanceId := state.InstanceID.ValueString()
 	found, diags := refreshKafkaInstanceState(ctx, r, instanceId, &state)
@@ -1217,7 +1268,17 @@ func (r *KafkaInstanceResource) Update(ctx context.Context, req resource.UpdateR
 	if resp.Diagnostics.HasError() {
 		return
 	}
+	// Commit local settings together after any required PATCH and refresh succeed.
+	saveState := func() {
+		state.DeletionProtection = plan.DeletionProtection
+		state.Timeouts = plan.Timeouts
+		resp.Diagnostics.Append(resp.State.Set(ctx, &state)...)
+	}
 	if !updatePlan.hasUpdate {
+		if !state.DeletionProtection.Equal(plan.DeletionProtection) || !state.Timeouts.Equal(plan.Timeouts) {
+			saveState()
+			return
+		}
 		resp.Diagnostics.AddError(
 			"Unsupported Kafka Instance Update",
 			fmt.Sprintf("Terraform planned an in-place update for Kafka instance %q, but none of the changed attributes are supported by the backend PATCH API. "+
@@ -1274,7 +1335,7 @@ func (r *KafkaInstanceResource) Update(ctx context.Context, req resource.UpdateR
 		resp.Diagnostics.AddError("Client Error", fmt.Sprintf("Kafka instance %q not found after update", instanceId))
 		return
 	}
-	resp.Diagnostics.Append(resp.State.Set(ctx, &state)...)
+	saveState()
 }
 
 func (r *KafkaInstanceResource) Delete(ctx context.Context, req resource.DeleteRequest, resp *resource.DeleteResponse) {
@@ -1283,6 +1344,10 @@ func (r *KafkaInstanceResource) Delete(ctx context.Context, req resource.DeleteR
 	// Read Terraform prior state data into the model
 	resp.Diagnostics.Append(req.State.Get(ctx, &state)...)
 	if resp.Diagnostics.HasError() {
+		return
+	}
+	if state.DeletionProtection.ValueBool() {
+		resp.Diagnostics.AddError("Kafka instance deletion blocked", fmt.Sprintf("Kafka instance %q is protected in Terraform state. Restore the original resource configuration if necessary, set deletion_protection = false and run terraform apply separately before destroying or replacing the instance.", state.InstanceID.ValueString()))
 		return
 	}
 	ctx = context.WithValue(ctx, client.EnvIdKey, state.EnvironmentID.ValueString())
@@ -1332,6 +1397,7 @@ func (r *KafkaInstanceResource) ImportState(ctx context.Context, req resource.Im
 	environmentId := idParts[0]
 	instanceId := idParts[1]
 
+	resp.Diagnostics.Append(resp.State.SetAttribute(ctx, path.Root("deletion_protection"), false)...)
 	resp.Diagnostics.Append(resp.State.SetAttribute(ctx, path.Root("environment_id"), environmentId)...)
 	resp.Diagnostics.Append(resp.State.SetAttribute(ctx, path.Root("id"), instanceId)...)
 	// Import has no configuration context, and the instance read API does not

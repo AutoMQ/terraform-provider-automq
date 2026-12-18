@@ -87,6 +87,7 @@ variable "automq_environment_id" {
 
 ### Optional
 
+- `deletion_protection` (Boolean) Protects the instance from provider deletion once applied. Defaults to `false` for compatibility with existing configurations, imports and automated teardown. Apply `deletion_protection = true` before risky changes. Terraform can still plan replacements. At apply, prior state blocks deletion even after removing the resource from configuration. To destroy or replace it, restore the original configuration if needed, set `deletion_protection = false` and apply separately. Disabling protection, including by omitting this argument, must be the only change to this instance in that apply. Protection exists only in Terraform state. After state loss or import, apply the configuration again to enable protection. With create_before_destroy, Terraform may create a replacement before deletion of the protected instance is blocked. Console and API deletions are unaffected.
 - `description` (String) The instance description is used to differentiate the purpose of the instance. It supports letters (a-z or A-Z), numbers (0-9), underscores (_), spaces( ) and hyphens (-), with a length limit of 3 to 256 characters.
 - `tags` (Map of String) A map of tags to assign to the Kafka instance. Tags are key-value pairs that help you identify and organize your resources. Once set, tags cannot be modified.
 - `timeouts` (Block, Optional) (see [below for nested schema](#nestedblock--timeouts))
