@@ -2536,26 +2536,72 @@ func TestUpdateManagedPublicDNSZone(t *testing.T) {
 	set(path.Root("description"), "changed")
 	config := tfsdk.Config{Schema: s, Raw: plan.Raw}
 	set(specs.AtName("dns_zone"), "ZMANAGED")
+	explicit := tfsdk.Config{Schema: s, Raw: plan.Raw}
 	set(path.Root("id"), "kf-test")
 	updated := plan
 	set(path.Root("description"), "original")
 	state := tfsdk.State{Schema: s, Raw: plan.Raw}
-	running := "Running"
-	api := &dnsUpdateAPI{stubKafkaInstanceAPI: stubKafkaInstanceAPI{instance: &client.InstanceVO{State: &running}, endpoints: []client.InstanceAccessInfoVO{}}}
+	running, zone, zoneType := "Running", "ZMANAGED", "PUBLIC"
+	api := &dnsUpdateAPI{stubKafkaInstanceAPI: stubKafkaInstanceAPI{
+		instance:  &client.InstanceVO{State: &running, Spec: &client.SpecificationVO{DnsZone: &zone, DnsZoneType: &zoneType}},
+		endpoints: []client.InstanceAccessInfoVO{},
+	}}
 	r := &KafkaInstanceResource{api: api}
+	req := resource.UpdateRequest{Config: explicit, Plan: updated, State: state}
 	resp := resource.UpdateResponse{State: state}
-	r.Update(ctx, resource.UpdateRequest{Config: config, Plan: updated, State: state}, &resp)
-	if resp.Diagnostics.HasError() || !api.updated {
-		t.Fatalf("expected description update, got %v", resp.Diagnostics)
+	r.Update(ctx, req, &resp)
+	if !resp.Diagnostics.HasError() || !strings.Contains(resp.Diagnostics.Errors()[0].Detail(), "dns_zone must be omitted") || api.patch != nil {
+		t.Fatalf("expected explicit zone to be rejected before PATCH, got %v", resp.Diagnostics)
+	}
+	req.Config = config
+	resp = resource.UpdateResponse{State: state}
+	r.Update(ctx, req, &resp)
+	if resp.Diagnostics.HasError() || api.patch == nil || api.patch.Description == nil || *api.patch.Description != "changed" || api.patch.Spec != nil {
+		t.Fatalf("expected description-only update, got %+v, %v", api.patch, resp.Diagnostics)
+	}
+	for name, want := range map[string]string{"dns_zone": "ZMANAGED", "dns_zone_type": "PUBLIC"} {
+		var got types.String
+		if d := resp.State.GetAttribute(ctx, specs.AtName(name), &got); d.HasError() || got.ValueString() != want {
+			t.Errorf("%s after refresh = %v, want %s (%v)", name, got, want, d)
+		}
 	}
 }
 
 type dnsUpdateAPI struct {
 	stubKafkaInstanceAPI
-	updated bool
+	patch *client.InstanceUpdateParam
 }
 
 func (a *dnsUpdateAPI) UpdateKafkaInstance(_ context.Context, _ string, p client.InstanceUpdateParam) error {
-	a.updated = p.Description != nil && *p.Description == "changed" && p.Spec == nil
+	a.patch = &p
 	return nil
+}
+
+func TestManagedInstanceInputs(t *testing.T) {
+	ctx := context.Background()
+	s := getKafkaInstanceResourceSchema(t)
+	check := func(t *testing.T, field string, v attr.Value, wantError bool) {
+		t.Helper()
+		plan := tfsdk.Plan{Schema: s, Raw: tftypes.NewValue(s.Type().TerraformType(ctx), nil)}
+		if d := plan.SetAttribute(ctx, path.Root("compute_specs").AtName(field), v); d.HasError() {
+			t.Fatal(d)
+		}
+		resp := resource.ValidateConfigResponse{}
+		(&KafkaInstanceResource{}).ValidateConfig(ctx, resource.ValidateConfigRequest{Config: tfsdk.Config{Schema: s, Raw: plan.Raw}}, &resp)
+		if resp.Diagnostics.HasError() != wantError {
+			t.Errorf("%s=%s: expected error=%v, got %v", field, v, wantError, resp.Diagnostics)
+		}
+	}
+	for _, field := range []string{"dns_zone", "instance_role", "key_pair"} {
+		check(t, field, types.StringNull(), false)
+		check(t, field, types.StringUnknown(), false)
+		check(t, field, types.StringValue("custom"), false)
+		check(t, field, types.StringValue(""), true)
+		check(t, field, types.StringValue(" \t "), true)
+	}
+	bucket := types.ObjectValueMust(models.DataBucketObjectType.AttrTypes, map[string]attr.Value{"bucket_name": types.StringValue("custom")})
+	check(t, "data_buckets", types.ListNull(models.DataBucketObjectType), false)
+	check(t, "data_buckets", types.ListUnknown(models.DataBucketObjectType), false)
+	check(t, "data_buckets", types.ListValueMust(models.DataBucketObjectType, []attr.Value{bucket}), false)
+	check(t, "data_buckets", types.ListValueMust(models.DataBucketObjectType, nil), true)
 }
