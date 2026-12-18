@@ -140,7 +140,7 @@ func (r *KafkaInstanceResource) Schema(ctx context.Context, req resource.SchemaR
 			},
 			"compute_specs": schema.SingleNestedAttribute{
 				Required:            true,
-				MarkdownDescription: "The compute specs of the instance",
+				MarkdownDescription: "Compute settings for the instance. At creation, omit any of dns_zone, instance_role, key_pair and data_buckets or set them to null for automatic management. Removing a configured value from an existing instance does not transfer ownership to the Control Plane.",
 				Attributes: map[string]schema.Attribute{
 					"reserved_aku": schema.Int64Attribute{
 						Optional:            true,

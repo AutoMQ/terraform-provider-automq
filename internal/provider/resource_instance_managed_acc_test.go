@@ -10,11 +10,14 @@ import (
 	"testing"
 
 	"github.com/hashicorp/terraform-plugin-testing/helper/resource"
+	"github.com/hashicorp/terraform-plugin-testing/plancheck"
+	"github.com/hashicorp/terraform-plugin-testing/terraform"
 )
 
 // Runs against a local CMP so the Terraform CLI can check state consistency in CI.
 func TestAccInstanceManagedInputs(t *testing.T) {
 	var mu sync.Mutex
+	var creates, updates, deletes int
 	var instance map[string]any
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		mu.Lock()
@@ -22,6 +25,7 @@ func TestAccInstanceManagedInputs(t *testing.T) {
 		w.Header().Set("Content-Type", "application/json")
 		switch r.Method + " " + r.URL.Path {
 		case "POST /api/v1/instances":
+			creates++
 			if err := json.NewDecoder(r.Body).Decode(&instance); err != nil {
 				t.Error(err)
 				http.Error(w, "invalid create", 400)
@@ -37,11 +41,20 @@ func TestAccInstanceManagedInputs(t *testing.T) {
 				http.Error(w, "missing spec", 400)
 				return
 			}
+			if spec["dnsZoneType"] != "PUBLIC" {
+				t.Errorf("expected PUBLIC dnsZoneType, got %v", spec["dnsZoneType"])
+			}
+			for _, key := range []string{"dnsZone", "instanceRole", "keyPair", "dataBuckets"} {
+				if _, sent := spec[key]; sent {
+					t.Errorf("managed field %s must be omitted from POST", key)
+				}
+			}
 			spec["dnsZone"] = "ZMANAGED"
 			spec["keyPair"] = "managed-key"
 			spec["instanceRole"] = "managed-role"
 			spec["dataBuckets"] = []map[string]string{{"bucketName": "managed-bucket"}}
 		case "PATCH /api/v1/instances/kf-test":
+			updates++
 			var patch map[string]any
 			if err := json.NewDecoder(r.Body).Decode(&patch); err != nil || len(patch) != 1 || patch["description"] != "updated" {
 				t.Errorf("unexpected PATCH %v (%v)", patch, err)
@@ -51,6 +64,7 @@ func TestAccInstanceManagedInputs(t *testing.T) {
 			_, _ = w.Write([]byte(`{"list":[{"name":"default","networkType":"VPC","protocol":"PLAINTEXT","bootstrapServers":"test.local:9092"}]}`))
 			return
 		case "DELETE /api/v1/instances/kf-test":
+			deletes++
 			instance = nil
 		case "GET /api/v1/instances/kf-test":
 			if instance == nil {
@@ -106,6 +120,19 @@ resource "automq_kafka_instance" "example" {
 		steps = append(steps, resource.TestStep{Config: config("initial", input), PlanOnly: true, ExpectError: regexp.MustCompile("Invalid managed resource configuration")})
 	}
 	updated := config("updated", "dns_zone = null, instance_role = null, key_pair = null, data_buckets = null")
-	steps = append(steps, resource.TestStep{Config: updated, Check: check}, resource.TestStep{Config: updated, PlanOnly: true})
+	steps = append(steps, resource.TestStep{
+		Config: updated,
+		ConfigPlanChecks: resource.ConfigPlanChecks{PreApply: []plancheck.PlanCheck{
+			plancheck.ExpectResourceAction(address, plancheck.ResourceActionUpdate),
+		}},
+		Check: resource.ComposeTestCheckFunc(check, func(_ *terraform.State) error {
+			mu.Lock()
+			defer mu.Unlock()
+			if creates != 1 || updates != 1 || deletes != 0 {
+				return fmt.Errorf("expected one create and one in-place update, got POST=%d PATCH=%d DELETE=%d", creates, updates, deletes)
+			}
+			return nil
+		}),
+	}, resource.TestStep{Config: updated, PlanOnly: true})
 	resource.Test(t, resource.TestCase{ProtoV6ProviderFactories: testAccProtoV6ProviderFactories, Steps: steps})
 }

@@ -79,7 +79,7 @@ variable "automq_environment_id" {
 
 ### Required
 
-- `compute_specs` (Attributes) The compute specs of the instance (see [below for nested schema](#nestedatt--compute_specs))
+- `compute_specs` (Attributes) Compute settings for the instance. At creation, omit any of dns_zone, instance_role, key_pair and data_buckets or set them to null for automatic management. Removing a configured value from an existing instance does not transfer ownership to the Control Plane. (see [below for nested schema](#nestedatt--compute_specs))
 - `environment_id` (String) Target AutoMQ BYOC environment identifier (for example, `env-xxxxx`). The environment determines the cloud provider and region. Find the ID on the AutoMQ console System Settings page.
 - `features` (Attributes) Feature configuration for the Kafka instance including WAL mode, security, metrics, and table topics. (see [below for nested schema](#nestedatt--features))
 - `name` (String) The name of the Kafka instance. It can contain letters (a-z or A-Z), numbers (0-9), underscores (_), and hyphens (-), with a length limit of 3 to 64 characters.
