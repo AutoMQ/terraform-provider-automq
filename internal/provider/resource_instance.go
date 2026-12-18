@@ -140,7 +140,7 @@ func (r *KafkaInstanceResource) Schema(ctx context.Context, req resource.SchemaR
 			},
 			"compute_specs": schema.SingleNestedAttribute{
 				Required:            true,
-				MarkdownDescription: "The compute specs of the instance",
+				MarkdownDescription: "Compute settings for the instance. At creation, omit any of dns_zone, instance_role, key_pair and data_buckets or set them to null for automatic management. Removing a configured value from an existing instance does not transfer ownership to the Control Plane.",
 				Attributes: map[string]schema.Attribute{
 					"reserved_aku": schema.Int64Attribute{
 						Optional:            true,
@@ -208,7 +208,7 @@ func (r *KafkaInstanceResource) Schema(ctx context.Context, req resource.SchemaR
 					"dns_zone": schema.StringAttribute{
 						Optional:            true,
 						Computed:            true,
-						MarkdownDescription: "DNS zone used when creating custom records. Changing a configured DNS zone requires instance replacement.",
+						MarkdownDescription: "DNS zone used when creating custom records. For a managed zone, omit this field or set it to null. Blank values are invalid. Changing a configured DNS zone requires instance replacement.",
 						PlanModifiers: []planmodifier.String{
 							stringplanmodifier.RequiresReplaceIfConfigured(),
 							stringplanmodifier.UseStateForUnknown(),
@@ -271,7 +271,7 @@ func (r *KafkaInstanceResource) Schema(ctx context.Context, req resource.SchemaR
 					"data_buckets": schema.ListNestedAttribute{
 						Optional:            true,
 						Computed:            true,
-						MarkdownDescription: "Inline bucket configuration replacing legacy bucket profiles. Omit this field to let backend manage the data bucket. Changing configured data bucket settings requires instance replacement.",
+						MarkdownDescription: "Inline bucket configuration replacing legacy bucket profiles. Omit this field or set it to null for a managed bucket. Empty lists are invalid. Changing configured data bucket settings requires instance replacement.",
 						CustomType:          types.ListType{ElemType: models.DataBucketObjectType},
 						NestedObject: schema.NestedAttributeObject{
 							Attributes: map[string]schema.Attribute{
@@ -335,7 +335,7 @@ func (r *KafkaInstanceResource) Schema(ctx context.Context, req resource.SchemaR
 					"instance_role": schema.StringAttribute{
 						Computed:            true,
 						Optional:            true,
-						MarkdownDescription: "Data Plane cloud identity used by the Kafka instance. Omit this field to let the Control Plane manage the identity. For AWS, use an IAM Role ARN such as `arn:aws:iam::<account-id>:role/<role-name>`. For GCP, use a GSA full resource name such as `projects/<project>/serviceAccounts/<email>`. Changing a configured identity requires instance replacement.",
+						MarkdownDescription: "Data Plane cloud identity used by the Kafka instance. Omit this field or set it to null for a managed identity. Blank values are invalid. For AWS, use an IAM Role ARN such as `arn:aws:iam::<account-id>:role/<role-name>`. For GCP, use a GSA full resource name such as `projects/<project>/serviceAccounts/<email>`. Changing a configured identity requires instance replacement.",
 						PlanModifiers: []planmodifier.String{
 							stringplanmodifier.RequiresReplaceIfConfigured(),
 							stringplanmodifier.UseStateForUnknown(),
@@ -344,7 +344,7 @@ func (r *KafkaInstanceResource) Schema(ctx context.Context, req resource.SchemaR
 					"key_pair": schema.StringAttribute{
 						Computed:            true,
 						Optional:            true,
-						MarkdownDescription: "Cloud key pair used by the instance. Omit this field to let the Control Plane create a key pair automatically. If specified, the existing key pair is used. The effective key pair is returned after creation. Changing a configured key pair requires instance replacement.",
+						MarkdownDescription: "Cloud key pair used by the instance. Omit this field or set it to null for a managed key pair. Blank values are invalid. If specified, the existing key pair is used. The effective key pair is returned after creation. Changing a configured key pair requires instance replacement.",
 						PlanModifiers: []planmodifier.String{
 							stringplanmodifier.RequiresReplaceIfConfigured(),
 							stringplanmodifier.UseStateForUnknown(),
@@ -771,6 +771,12 @@ func (instanceVPCPlanModifier) PlanModifyString(ctx context.Context, req planmod
 }
 
 func validateInstanceContract(ctx context.Context, plan *models.KafkaInstanceResourceModel) diag.Diagnostics {
+	diagnostics := validateInstancePlanContract(ctx, plan)
+	diagnostics.Append(validateInstanceInputs(plan)...)
+	return diagnostics
+}
+
+func validateInstancePlanContract(ctx context.Context, plan *models.KafkaInstanceResourceModel) diag.Diagnostics {
 	var diagnostics diag.Diagnostics
 	if plan == nil {
 		return diagnostics
@@ -778,7 +784,6 @@ func validateInstanceContract(ctx context.Context, plan *models.KafkaInstanceRes
 
 	diagnostics.Append(validateDeployTypeContract(ctx, plan)...)
 	diagnostics.Append(validatePricingModeContract(plan)...)
-	diagnostics.Append(validateDnsZoneContract(plan)...)
 	diagnostics.Append(validateWalModeContract(ctx, plan)...)
 	diagnostics.Append(validateManagedResourceContract(ctx, plan)...)
 	diagnostics.Append(validateFeatureContract(ctx, plan)...)
@@ -786,17 +791,34 @@ func validateInstanceContract(ctx context.Context, plan *models.KafkaInstanceRes
 	return diagnostics
 }
 
-func validateDnsZoneContract(plan *models.KafkaInstanceResourceModel) diag.Diagnostics {
+func validateInstanceInputs(input *models.KafkaInstanceResourceModel) diag.Diagnostics {
 	var diagnostics diag.Diagnostics
-	if plan == nil || plan.ComputeSpecs == nil {
+	if input == nil || input.ComputeSpecs == nil {
 		return diagnostics
 	}
 
-	dnsZoneType, known := knownStringValue(plan.ComputeSpecs.DnsZoneType)
+	spec := input.ComputeSpecs
+	// CMP treats blank identifiers and empty bucket lists as managed. Terraform
+	// treats them as explicit values that cannot be replaced on readback.
+	rejectBlank := func(name string, value types.String) {
+		if !value.IsNull() && !value.IsUnknown() && strings.TrimSpace(value.ValueString()) == "" {
+			diagnostics.AddAttributeError(path.Root("compute_specs").AtName(name), "Invalid managed resource configuration",
+				fmt.Sprintf("compute_specs.%s cannot be blank. Omit the field or set it to null for automatic management.", name))
+		}
+	}
+	rejectBlank("dns_zone", spec.DnsZone)
+	rejectBlank("instance_role", spec.InstanceRole)
+	rejectBlank("key_pair", spec.KeyPair)
+	if !spec.DataBuckets.IsNull() && !spec.DataBuckets.IsUnknown() && len(spec.DataBuckets.Elements()) == 0 {
+		diagnostics.AddAttributeError(path.Root("compute_specs").AtName("data_buckets"), "Invalid managed resource configuration",
+			"compute_specs.data_buckets cannot be empty. Omit the field or set it to null for automatic management.")
+	}
+
+	dnsZoneType, known := knownStringValue(spec.DnsZoneType)
 	if !known || !strings.EqualFold(dnsZoneType, "PUBLIC") {
 		return diagnostics
 	}
-	if plan.ComputeSpecs.DnsZone.IsUnknown() || !isStringValueSet(plan.ComputeSpecs.DnsZone) {
+	if spec.DnsZone.IsUnknown() || !isStringValueSet(spec.DnsZone) {
 		return diagnostics
 	}
 
@@ -1163,9 +1185,15 @@ func (r *KafkaInstanceResource) Update(ctx context.Context, req resource.UpdateR
 		return
 	}
 
-	// Validate plan-only contracts before any backend call. These checks cover
-	// required field combinations that Terraform schema cannot express.
-	resp.Diagnostics.Append(validateInstanceContract(ctx, &plan)...)
+	// UseStateForUnknown can carry a managed zone ID into the plan. Only
+	// configuration tells us whether the user supplied a zone.
+	var config models.KafkaInstanceResourceModel
+	resp.Diagnostics.Append(req.Config.Get(ctx, &config)...)
+	if resp.Diagnostics.HasError() {
+		return
+	}
+	resp.Diagnostics.Append(validateInstanceInputs(&config)...)
+	resp.Diagnostics.Append(validateInstancePlanContract(ctx, &plan)...)
 	if resp.Diagnostics.HasError() {
 		return
 	}
