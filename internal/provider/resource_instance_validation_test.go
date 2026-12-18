@@ -2520,3 +2520,42 @@ func TestInstanceVPCPlanModifier(t *testing.T) {
 		})
 	}
 }
+
+func TestUpdateManagedPublicDNSZone(t *testing.T) {
+	ctx := context.Background()
+	s := getKafkaInstanceResourceSchema(t)
+	plan := tfsdk.Plan{Schema: s, Raw: tftypes.NewValue(s.Type().TerraformType(ctx), nil)}
+	set := func(p path.Path, v string) {
+		t.Helper()
+		if d := plan.SetAttribute(ctx, p, types.StringValue(v)); d.HasError() {
+			t.Fatal(d)
+		}
+	}
+	specs := path.Root("compute_specs")
+	set(specs.AtName("dns_zone_type"), "PUBLIC")
+	set(path.Root("description"), "changed")
+	config := tfsdk.Config{Schema: s, Raw: plan.Raw}
+	set(specs.AtName("dns_zone"), "ZMANAGED")
+	set(path.Root("id"), "kf-test")
+	updated := plan
+	set(path.Root("description"), "original")
+	state := tfsdk.State{Schema: s, Raw: plan.Raw}
+	running := "Running"
+	api := &dnsUpdateAPI{stubKafkaInstanceAPI: stubKafkaInstanceAPI{instance: &client.InstanceVO{State: &running}, endpoints: []client.InstanceAccessInfoVO{}}}
+	r := &KafkaInstanceResource{api: api}
+	resp := resource.UpdateResponse{State: state}
+	r.Update(ctx, resource.UpdateRequest{Config: config, Plan: updated, State: state}, &resp)
+	if resp.Diagnostics.HasError() || !api.updated {
+		t.Fatalf("expected description update, got %v", resp.Diagnostics)
+	}
+}
+
+type dnsUpdateAPI struct {
+	stubKafkaInstanceAPI
+	updated bool
+}
+
+func (a *dnsUpdateAPI) UpdateKafkaInstance(_ context.Context, _ string, p client.InstanceUpdateParam) error {
+	a.updated = p.Description != nil && *p.Description == "changed" && p.Spec == nil
+	return nil
+}

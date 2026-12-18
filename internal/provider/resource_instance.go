@@ -771,6 +771,12 @@ func (instanceVPCPlanModifier) PlanModifyString(ctx context.Context, req planmod
 }
 
 func validateInstanceContract(ctx context.Context, plan *models.KafkaInstanceResourceModel) diag.Diagnostics {
+	diagnostics := validateInstancePlanContract(ctx, plan)
+	diagnostics.Append(validateDnsZoneContract(plan)...)
+	return diagnostics
+}
+
+func validateInstancePlanContract(ctx context.Context, plan *models.KafkaInstanceResourceModel) diag.Diagnostics {
 	var diagnostics diag.Diagnostics
 	if plan == nil {
 		return diagnostics
@@ -778,7 +784,6 @@ func validateInstanceContract(ctx context.Context, plan *models.KafkaInstanceRes
 
 	diagnostics.Append(validateDeployTypeContract(ctx, plan)...)
 	diagnostics.Append(validatePricingModeContract(plan)...)
-	diagnostics.Append(validateDnsZoneContract(plan)...)
 	diagnostics.Append(validateWalModeContract(ctx, plan)...)
 	diagnostics.Append(validateManagedResourceContract(ctx, plan)...)
 	diagnostics.Append(validateFeatureContract(ctx, plan)...)
@@ -1163,9 +1168,15 @@ func (r *KafkaInstanceResource) Update(ctx context.Context, req resource.UpdateR
 		return
 	}
 
-	// Validate plan-only contracts before any backend call. These checks cover
-	// required field combinations that Terraform schema cannot express.
-	resp.Diagnostics.Append(validateInstanceContract(ctx, &plan)...)
+	// UseStateForUnknown can carry a managed zone ID into the plan. Only
+	// configuration tells us whether the user supplied a zone.
+	var config models.KafkaInstanceResourceModel
+	resp.Diagnostics.Append(req.Config.Get(ctx, &config)...)
+	if resp.Diagnostics.HasError() {
+		return
+	}
+	resp.Diagnostics.Append(validateDnsZoneContract(&config)...)
+	resp.Diagnostics.Append(validateInstancePlanContract(ctx, &plan)...)
 	if resp.Diagnostics.HasError() {
 		return
 	}
