@@ -120,13 +120,14 @@ resource "automq_kafka_instance" "example" {
 	for _, input := range []string{`dns_zone = ""`, `key_pair = "   "`, `instance_role = ""`, `data_buckets = []`} {
 		steps = append(steps, resource.TestStep{Config: config("initial", input, true), PlanOnly: true, ExpectError: regexp.MustCompile("Invalid managed resource configuration")})
 	}
-	updated := config("updated", "dns_zone = null, instance_role = null, key_pair = null, data_buckets = null", false)
+	const managed = "dns_zone = null, instance_role = null, key_pair = null, data_buckets = null"
+	updated := config("updated", managed, true)
 	steps = append(steps, resource.TestStep{
 		Config: updated,
 		ConfigPlanChecks: resource.ConfigPlanChecks{PreApply: []plancheck.PlanCheck{
 			plancheck.ExpectResourceAction(address, plancheck.ResourceActionUpdate),
 		}},
-		Check: resource.ComposeTestCheckFunc(check, resource.TestCheckResourceAttr(address, "deletion_protection", "false"), func(_ *terraform.State) error {
+		Check: resource.ComposeTestCheckFunc(check, resource.TestCheckResourceAttr(address, "deletion_protection", "true"), func(_ *terraform.State) error {
 			mu.Lock()
 			defer mu.Unlock()
 			if creates != 1 || updates != 1 || deletes != 0 {
@@ -134,6 +135,8 @@ resource "automq_kafka_instance" "example" {
 			}
 			return nil
 		}),
-	}, resource.TestStep{Config: updated, PlanOnly: true})
+	}, resource.TestStep{Config: updated, PlanOnly: true}, resource.TestStep{
+		Config: config("updated", managed, false), Check: resource.TestCheckResourceAttr(address, "deletion_protection", "false"),
+	})
 	resource.Test(t, resource.TestCase{ProtoV6ProviderFactories: testAccProtoV6ProviderFactories, Steps: steps})
 }
