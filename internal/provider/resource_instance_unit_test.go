@@ -9,6 +9,7 @@ import (
 
 	"github.com/hashicorp/terraform-plugin-framework/attr"
 	"github.com/hashicorp/terraform-plugin-framework/diag"
+	"github.com/hashicorp/terraform-plugin-framework/path"
 	"github.com/hashicorp/terraform-plugin-framework/resource"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/planmodifier"
@@ -643,6 +644,7 @@ func TestInstanceRefreshState(t *testing.T) {
 		require.False(t, stateDiags.HasError(), "failed to decode prepared import state: %v", stateDiags)
 		assert.Equal(t, types.StringValue("env-imported"), state.EnvironmentID)
 		assert.Equal(t, types.StringValue("inst-imported"), state.InstanceID)
+		assert.Equal(t, types.BoolValue(false), state.DeletionProtection)
 		assert.Equal(t, types.StringType, state.Tags.ElementType(context.Background()))
 		assert.Empty(t, state.Tags.Elements())
 		require.NotNil(t, state.Features)
@@ -863,5 +865,32 @@ func TestInstanceMapPlans(t *testing.T) {
 				assert.Equal(t, name == "tags" && tc.changed, resp.RequiresReplace)
 			})
 		}
+	}
+}
+
+func TestInstanceDeletionProtection(t *testing.T) {
+	ctx := context.Background()
+	r := &KafkaInstanceResource{}
+	var schemaResp resource.SchemaResponse
+	r.Schema(ctx, resource.SchemaRequest{}, &schemaResp)
+	state := tfsdk.State{Schema: schemaResp.Schema, Raw: tftypes.NewValue(schemaResp.Schema.Type().TerraformType(ctx), nil)}
+	var imported = resource.ImportStateResponse{State: state}
+	r.ImportState(ctx, resource.ImportStateRequest{ID: "env-test@inst-test"}, &imported)
+	require.Empty(t, imported.Diagnostics)
+	for _, flag := range []types.Bool{types.BoolValue(true), types.BoolNull(), types.BoolValue(false)} {
+		prior := imported.State
+		require.Empty(t, prior.SetAttribute(ctx, path.Root("deletion_protection"), flag))
+		var response resource.DeleteResponse
+		if flag.ValueBool() {
+			// A protected delete must stop before touching even the GET API.
+			r.Delete(ctx, resource.DeleteRequest{State: prior}, &response)
+			require.True(t, response.Diagnostics.HasError())
+			require.Contains(t, response.Diagnostics[0].Detail(), "deletion_protection = false")
+			continue
+		}
+		// A missing instance completes deletion for both old and unprotected state.
+		unprotected := &KafkaInstanceResource{api: &stubKafkaInstanceAPI{}}
+		unprotected.Delete(ctx, resource.DeleteRequest{State: prior}, &response)
+		require.Empty(t, response.Diagnostics)
 	}
 }

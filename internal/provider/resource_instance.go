@@ -104,6 +104,12 @@ func (r *KafkaInstanceResource) Schema(ctx context.Context, req resource.SchemaR
 			"Using the `automq_kafka_instance` resource type, you can create and manage Kafka instances, where each instance represents a physical cluster.",
 
 		Attributes: map[string]schema.Attribute{
+			"deletion_protection": schema.BoolAttribute{
+				MarkdownDescription: "Protects the instance from provider deletion once applied. Defaults to `false` for compatibility with existing configurations, imports and automated teardown. Apply `deletion_protection = true` before risky changes. Terraform can still plan replacements. At apply, prior state blocks deletion even after removing the resource from configuration. To destroy or replace it, restore the original configuration if needed, set `deletion_protection = false` and apply separately. Omitting this argument also resets it to `false` on apply. Protection exists only in Terraform state and cannot prevent deletion through the console or API.",
+				Optional:            true,
+				Computed:            true,
+				Default:             booldefault.StaticBool(false),
+			},
 			"environment_id": schema.StringAttribute{
 				MarkdownDescription: "Target AutoMQ BYOC environment identifier (for example, `env-xxxxx`). The environment determines the cloud provider and region. Find the ID on the AutoMQ console System Settings page.",
 				Required:            true,
@@ -1160,6 +1166,10 @@ func (r *KafkaInstanceResource) Read(ctx context.Context, req resource.ReadReque
 	if resp.Diagnostics.HasError() {
 		return
 	}
+	// Older state has no deletion_protection attribute.
+	if state.DeletionProtection.IsNull() {
+		state.DeletionProtection = types.BoolValue(false)
+	}
 	ctx = context.WithValue(ctx, client.EnvIdKey, state.EnvironmentID.ValueString())
 	instanceId := state.InstanceID.ValueString()
 	found, diags := refreshKafkaInstanceState(ctx, r, instanceId, &state)
@@ -1218,6 +1228,12 @@ func (r *KafkaInstanceResource) Update(ctx context.Context, req resource.UpdateR
 		return
 	}
 	if !updatePlan.hasUpdate {
+		if !state.DeletionProtection.Equal(plan.DeletionProtection) {
+			// Preserve computed fields that may be unknown in the plan.
+			state.DeletionProtection = plan.DeletionProtection
+			resp.Diagnostics.Append(resp.State.Set(ctx, &state)...)
+			return
+		}
 		resp.Diagnostics.AddError(
 			"Unsupported Kafka Instance Update",
 			fmt.Sprintf("Terraform planned an in-place update for Kafka instance %q, but none of the changed attributes are supported by the backend PATCH API. "+
@@ -1274,6 +1290,7 @@ func (r *KafkaInstanceResource) Update(ctx context.Context, req resource.UpdateR
 		resp.Diagnostics.AddError("Client Error", fmt.Sprintf("Kafka instance %q not found after update", instanceId))
 		return
 	}
+	state.DeletionProtection = plan.DeletionProtection
 	resp.Diagnostics.Append(resp.State.Set(ctx, &state)...)
 }
 
@@ -1283,6 +1300,10 @@ func (r *KafkaInstanceResource) Delete(ctx context.Context, req resource.DeleteR
 	// Read Terraform prior state data into the model
 	resp.Diagnostics.Append(req.State.Get(ctx, &state)...)
 	if resp.Diagnostics.HasError() {
+		return
+	}
+	if state.DeletionProtection.ValueBool() {
+		resp.Diagnostics.AddError("Kafka instance deletion blocked", fmt.Sprintf("Kafka instance %q is protected in Terraform state. Restore the original resource configuration if necessary, set deletion_protection = false and run terraform apply separately before destroying or replacing the instance.", state.InstanceID.ValueString()))
 		return
 	}
 	ctx = context.WithValue(ctx, client.EnvIdKey, state.EnvironmentID.ValueString())
@@ -1332,6 +1353,7 @@ func (r *KafkaInstanceResource) ImportState(ctx context.Context, req resource.Im
 	environmentId := idParts[0]
 	instanceId := idParts[1]
 
+	resp.Diagnostics.Append(resp.State.SetAttribute(ctx, path.Root("deletion_protection"), false)...)
 	resp.Diagnostics.Append(resp.State.SetAttribute(ctx, path.Root("environment_id"), environmentId)...)
 	resp.Diagnostics.Append(resp.State.SetAttribute(ctx, path.Root("id"), instanceId)...)
 	// Import has no configuration context, and the instance read API does not

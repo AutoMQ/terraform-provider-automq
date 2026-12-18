@@ -26,19 +26,20 @@ const (
 )
 
 type KafkaInstanceResourceModel struct {
-	EnvironmentID  types.String       `tfsdk:"environment_id"`
-	InstanceID     types.String       `tfsdk:"id"`
-	Name           types.String       `tfsdk:"name"`
-	Description    types.String       `tfsdk:"description"`
-	Version        types.String       `tfsdk:"version"`
-	ComputeSpecs   *ComputeSpecsModel `tfsdk:"compute_specs"`
-	Features       *FeaturesModel     `tfsdk:"features"`
-	Tags           types.Map          `tfsdk:"tags"`
-	Endpoints      types.List         `tfsdk:"endpoints"`
-	CreatedAt      timetypes.RFC3339  `tfsdk:"created_at"`
-	LastUpdated    timetypes.RFC3339  `tfsdk:"last_updated"`
-	InstanceStatus types.String       `tfsdk:"status"`
-	Timeouts       timeouts.Value     `tfsdk:"timeouts"`
+	DeletionProtection types.Bool         `tfsdk:"deletion_protection"`
+	EnvironmentID      types.String       `tfsdk:"environment_id"`
+	InstanceID         types.String       `tfsdk:"id"`
+	Name               types.String       `tfsdk:"name"`
+	Description        types.String       `tfsdk:"description"`
+	Version            types.String       `tfsdk:"version"`
+	ComputeSpecs       *ComputeSpecsModel `tfsdk:"compute_specs"`
+	Features           *FeaturesModel     `tfsdk:"features"`
+	Tags               types.Map          `tfsdk:"tags"`
+	Endpoints          types.List         `tfsdk:"endpoints"`
+	CreatedAt          timetypes.RFC3339  `tfsdk:"created_at"`
+	LastUpdated        timetypes.RFC3339  `tfsdk:"last_updated"`
+	InstanceStatus     types.String       `tfsdk:"status"`
+	Timeouts           timeouts.Value     `tfsdk:"timeouts"`
 }
 
 type KafkaInstanceModel struct {
