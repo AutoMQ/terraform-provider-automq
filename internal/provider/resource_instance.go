@@ -105,7 +105,7 @@ func (r *KafkaInstanceResource) Schema(ctx context.Context, req resource.SchemaR
 
 		Attributes: map[string]schema.Attribute{
 			"deletion_protection": schema.BoolAttribute{
-				MarkdownDescription: "Protects the instance from provider deletion once applied. Defaults to `false` for compatibility with existing configurations, imports and automated teardown. Apply `deletion_protection = true` before risky changes. Terraform can still plan replacements. At apply, prior state blocks deletion even after removing the resource from configuration. To destroy or replace it, restore the original configuration if needed, set `deletion_protection = false` and apply separately. Omitting this argument also resets it to `false` on apply. Protection exists only in Terraform state and cannot prevent deletion through the console or API.",
+				MarkdownDescription: "Protects the instance from provider deletion once applied. Defaults to `false` for compatibility with existing configurations, imports and automated teardown. Apply `deletion_protection = true` before risky changes. Terraform can still plan replacements. At apply, prior state blocks deletion even after removing the resource from configuration. To destroy or replace it, restore the original configuration if needed, set `deletion_protection = false` and apply separately. Omitting this argument also resets it to `false` on apply. Protection exists only in Terraform state. After state loss or import, apply the configuration again to enable protection. With create_before_destroy, Terraform may create a replacement before deletion of the protected instance is blocked. Console and API deletions are unaffected.",
 				Optional:            true,
 				Computed:            true,
 				Default:             booldefault.StaticBool(false),
@@ -1227,11 +1227,15 @@ func (r *KafkaInstanceResource) Update(ctx context.Context, req resource.UpdateR
 	if resp.Diagnostics.HasError() {
 		return
 	}
+	// Commit local settings together after any required PATCH and refresh succeed.
+	saveState := func() {
+		state.DeletionProtection = plan.DeletionProtection
+		state.Timeouts = plan.Timeouts
+		resp.Diagnostics.Append(resp.State.Set(ctx, &state)...)
+	}
 	if !updatePlan.hasUpdate {
-		if !state.DeletionProtection.Equal(plan.DeletionProtection) {
-			// Preserve computed fields that may be unknown in the plan.
-			state.DeletionProtection = plan.DeletionProtection
-			resp.Diagnostics.Append(resp.State.Set(ctx, &state)...)
+		if !state.DeletionProtection.Equal(plan.DeletionProtection) || !state.Timeouts.Equal(plan.Timeouts) {
+			saveState()
 			return
 		}
 		resp.Diagnostics.AddError(
@@ -1290,8 +1294,7 @@ func (r *KafkaInstanceResource) Update(ctx context.Context, req resource.UpdateR
 		resp.Diagnostics.AddError("Client Error", fmt.Sprintf("Kafka instance %q not found after update", instanceId))
 		return
 	}
-	state.DeletionProtection = plan.DeletionProtection
-	resp.Diagnostics.Append(resp.State.Set(ctx, &state)...)
+	saveState()
 }
 
 func (r *KafkaInstanceResource) Delete(ctx context.Context, req resource.DeleteRequest, resp *resource.DeleteResponse) {

@@ -1,6 +1,7 @@
 package provider
 
 import (
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -20,6 +21,7 @@ func TestDeletionProtectionCLI(t *testing.T) {
 		t.Skip("set TF_ACC=1 to run Terraform CLI")
 	}
 	var deletes, patches atomic.Int32
+	var rejectPatch atomic.Bool
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		switch {
@@ -27,6 +29,10 @@ func TestDeletionProtectionCLI(t *testing.T) {
 			deletes.Add(1)
 			fmt.Fprint(w, "{}")
 		case r.Method == "PATCH":
+			if rejectPatch.Load() {
+				http.Error(w, `{"error":{"code":"Rejected","message":"test refusal"}}`, http.StatusBadRequest)
+				return
+			}
 			patches.Add(1)
 			fmt.Fprint(w, "{}")
 		case deletes.Load() > 0:
@@ -85,39 +91,113 @@ description = "original"
  }
 }
 `
-	run := func(blocked bool, args ...string) string {
+	run := func(wantError string, args ...string) string {
 		t.Helper()
 		cmd := exec.Command("terraform", args...)
 		cmd.Dir = dir
 		cmd.Env = append(os.Environ(), "TF_CLI_CONFIG_FILE="+filepath.Join(dir, "test.tfrc"), "CHECKPOINT_DISABLE=1", "TF_INPUT=0", "TF_CLI_ARGS=-no-color")
 		output, err := cmd.CombinedOutput()
 		log := string(output)
-		if blocked {
+		if wantError != "" {
 			require.Error(t, err, log)
-			require.Contains(t, log, "Kafka instance deletion blocked")
+			require.Contains(t, log, wantError)
 			require.Zero(t, deletes.Load())
 		} else {
 			require.NoError(t, err, log)
 		}
 		return log
 	}
+	const blocked = "Kafka instance deletion blocked"
+	const address = "automq_kafka_instance.test"
+	// Read the persisted state, including after a failed apply.
+	state := func() map[string]any {
+		t.Helper()
+		raw, err := os.ReadFile(filepath.Join(dir, "terraform.tfstate"))
+		require.NoError(t, err)
+		var snapshot map[string]any
+		require.NoError(t, json.Unmarshal(raw, &snapshot))
+		return snapshot
+	}
+	attributes := func(snapshot map[string]any) map[string]any {
+		t.Helper()
+		resources, ok := snapshot["resources"].([]any)
+		require.True(t, ok)
+		require.Len(t, resources, 1)
+		res, ok := resources[0].(map[string]any)
+		require.True(t, ok)
+		instances, ok := res["instances"].([]any)
+		require.True(t, ok)
+		require.Len(t, instances, 1)
+		inst, ok := instances[0].(map[string]any)
+		require.True(t, ok)
+		attrs, ok := inst["attributes"].(map[string]any)
+		require.True(t, ok)
+		return attrs
+	}
+	protected := func(want bool) { t.Helper(); require.Equal(t, want, attributes(state())["deletion_protection"]) }
+	const flag = "deletion_protection = true"
+	const timeout = `timeouts { create = "90m" }`
+	omitted := strings.Replace(instance, flag, "", 1)
+	write("main.tf", omitted)
+	run("", "import", address, "env-test@inst-test")
+	protected(false)
+	// Simulate pre-feature state with no protection attribute.
+	legacy := state()
+	delete(attributes(legacy), "deletion_protection")
+	raw, err := json.Marshal(legacy)
+	require.NoError(t, err)
+	write("terraform.tfstate", string(raw))
+	run("", "refresh")
+	protected(false)
+	run("", "plan", "-detailed-exitcode")
 	write("main.tf", instance)
-	run(false, "import", "automq_kafka_instance.test", "env-test@inst-test")
-	run(false, "apply", "-auto-approve")
+	run("", "apply", "-auto-approve")
+	protected(true)
+	write("main.tf", omitted)
+	run("", "apply", "-auto-approve")
+	protected(false)
+	write("main.tf", instance)
+	run("", "apply", "-auto-approve")
+	protected(true)
 	require.Zero(t, patches.Load())
-	instanceUpdated := strings.Replace(instance, "original", "updated", 1)
-	write("main.tf", instanceUpdated)
-	run(false, "apply", "-auto-approve")
-	require.Equal(t, int32(1), patches.Load())
-	run(true, "destroy", "-auto-approve")
-	write("main.tf", "")
-	run(true, "apply", "-auto-approve")
-	disabled := strings.Replace(instanceUpdated, "deletion_protection = true", "deletion_protection = false", 1)
-	write("main.tf", strings.Replace(disabled, `"example.org"`, `timestamp() == "" ? "unused.org" : "example.org"`, 1))
-	require.Contains(t, run(true, "apply", "-auto-approve"), "forces replacement")
+	updated := strings.Replace(instance, "original", "updated", 1)
+	disabled := strings.Replace(updated, flag, "deletion_protection = false", 1)
+	rejectPatch.Store(true)
 	write("main.tf", disabled)
-	run(false, "apply", "-auto-approve")
+	run("Unable to update Kafka instance", "apply", "-auto-approve")
+	protected(true)
+	run(blocked, "destroy", "-auto-approve")
+	rejectPatch.Store(false)
+	write("main.tf", strings.Replace(updated, flag, flag+"\n "+timeout, 1))
+	run("", "apply", "-auto-approve")
+	protected(true)
 	require.Equal(t, int32(1), patches.Load())
-	run(false, "destroy", "-auto-approve")
+	run(blocked, "destroy", "-auto-approve")
+	write("main.tf", "")
+	run(blocked, "apply", "-auto-approve")
+	write("main.tf", strings.Replace(disabled, `"example.org"`, `timestamp() == "" ? "unused.org" : "example.org"`, 1))
+	run("", "plan", "-out=replace.tfplan")
+	var plan struct {
+		ResourceChanges []struct {
+			Address string
+			Change  struct{ Actions []string }
+		} `json:"resource_changes"`
+	}
+	require.NoError(t, json.Unmarshal([]byte(run("", "show", "-json", "replace.tfplan")), &plan))
+	require.Len(t, plan.ResourceChanges, 1)
+	require.Equal(t, address, plan.ResourceChanges[0].Address)
+	require.Equal(t, []string{"delete", "create"}, plan.ResourceChanges[0].Change.Actions)
+	run(blocked, "apply", "replace.tfplan")
+	protected(true)
+	// Remove only timeouts, then disable protection and add timeouts together.
+	write("main.tf", updated)
+	run("", "apply", "-auto-approve")
+	protected(true)
+	write("main.tf", strings.Replace(disabled, "deletion_protection = false", "deletion_protection = false\n "+timeout, 1))
+	run("", "apply", "-auto-approve")
+	protected(false)
+	run("", "plan", "-detailed-exitcode")
+	require.Equal(t, int32(1), patches.Load())
+	run("", "destroy", "-auto-approve")
 	require.Equal(t, int32(1), deletes.Load())
 }
