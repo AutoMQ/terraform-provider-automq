@@ -16,6 +16,7 @@ import (
 	"github.com/hashicorp/terraform-plugin-framework/path"
 	"github.com/hashicorp/terraform-plugin-framework/resource"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema"
+	"github.com/hashicorp/terraform-plugin-framework/resource/schema/listplanmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/planmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/stringplanmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/schema/validator"
@@ -121,7 +122,7 @@ func (r *ConnectorPluginResource) Schema(ctx context.Context, _ resource.SchemaR
 					listvalidator.SizeAtLeast(1),
 					listvalidator.ValueStringsAre(stringvalidator.OneOf("SOURCE", "SINK")),
 				},
-				PlanModifiers: []planmodifier.List{},
+				PlanModifiers: []planmodifier.List{listplanmodifier.RequiresReplace()},
 			},
 			"connector_class": schema.StringAttribute{
 				Required:      true,
@@ -241,8 +242,16 @@ func (r *ConnectorPluginResource) Read(ctx context.Context, req resource.ReadReq
 }
 
 func (r *ConnectorPluginResource) Update(ctx context.Context, req resource.UpdateRequest, resp *resource.UpdateResponse) {
-	// Plugins are immutable — all attributes have RequiresReplace, so Update should never be called.
-	resp.Diagnostics.AddError("Update Not Supported", "Connector plugins are immutable. Delete and recreate to change.")
+	// Plugins are immutable — all non-timeout input attributes have RequiresReplace,
+	// so Update only persists client-side timeout changes in state.
+	var plan, state models.ConnectorPluginResourceModel
+	resp.Diagnostics.Append(req.Plan.Get(ctx, &plan)...)
+	resp.Diagnostics.Append(req.State.Get(ctx, &state)...)
+	if resp.Diagnostics.HasError() {
+		return
+	}
+	state.Timeouts = plan.Timeouts
+	resp.Diagnostics.Append(resp.State.Set(ctx, &state)...)
 }
 
 func (r *ConnectorPluginResource) Delete(ctx context.Context, req resource.DeleteRequest, resp *resource.DeleteResponse) {
