@@ -177,6 +177,19 @@ func (r *KafkaTopicResource) Update(ctx context.Context, req resource.UpdateRequ
 
 	instanceId := plan.KafkaInstance.ValueString()
 	topicId := plan.TopicID.ValueString()
+	planConfig := plan.Configs
+	stateConfig := state.Configs
+	// check if the planConfig has removed any config before changing the topic
+	for name := range stateConfig.Elements() {
+		if _, ok := planConfig.Elements()[name]; !ok {
+			resp.Diagnostics.AddError("Config Update Error", fmt.Sprintf("Error occurred while updating Kafka TopicId %q. "+
+				" At present, we don't support the removal of topic settings from the 'configs' block, "+
+				"meaning you can't reset to the topic's default settings. "+
+				"As a workaround, you can find the default value and manually set the current value to match the default.", topicId))
+			return
+		}
+	}
+
 	planPartition := plan.Partition.ValueInt64()
 	statePartition := state.Partition.ValueInt64()
 	if planPartition != statePartition {
@@ -198,24 +211,14 @@ func (r *KafkaTopicResource) Update(ctx context.Context, req resource.UpdateRequ
 		if resp.Diagnostics.HasError() {
 			return
 		}
+		// The configs are not applied yet, so keep the previous ones in the state.
+		plan.Configs = stateConfig
 		resp.Diagnostics.Append(resp.State.Set(ctx, &plan)...)
+		plan.Configs = planConfig
 	}
 
-	planConfig := plan.Configs
-	stateConfig := state.Configs
 	// check if the configs are different
 	if !models.MapsEqual(planConfig, stateConfig) {
-		// check if the planConfig has removed any config
-		for name := range stateConfig.Elements() {
-			if _, ok := planConfig.Elements()[name]; !ok {
-				resp.Diagnostics.AddError("Config Update Error", fmt.Sprintf("Error occurred while updating Kafka TopicId %q. "+
-					" At present, we don't support the removal of topic settings from the 'configs' block, "+
-					"meaning you can't reset to the topic's default settings. "+
-					"As a workaround, you can find the default value and manually set the current value to match the default.", topicId))
-				return
-			}
-		}
-
 		in := client.TopicConfigParam{}
 		in.Configs = models.ExpandStringValueMap(planConfig)
 
@@ -229,9 +232,9 @@ func (r *KafkaTopicResource) Update(ctx context.Context, req resource.UpdateRequ
 		if resp.Diagnostics.HasError() {
 			return
 		}
-
-		resp.Diagnostics.Append(resp.State.Set(ctx, &plan)...)
 	}
+
+	resp.Diagnostics.Append(resp.State.Set(ctx, &plan)...)
 }
 
 func (r *KafkaTopicResource) Delete(ctx context.Context, req resource.DeleteRequest, resp *resource.DeleteResponse) {
