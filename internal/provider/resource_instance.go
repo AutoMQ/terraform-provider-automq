@@ -608,6 +608,15 @@ func (r *KafkaInstanceResource) Schema(ctx context.Context, req resource.SchemaR
 							},
 						},
 					},
+					"fips_enabled": schema.BoolAttribute{
+						Optional:            true,
+						Computed:            true,
+						MarkdownDescription: "Whether to deploy the VM instance using verified AWS x86_64 FIPS AMIs. Immutable after creation; changing this value forces instance replacement.",
+						PlanModifiers: []planmodifier.Bool{
+							boolplanmodifier.UseStateForUnknown(),
+							boolplanmodifier.RequiresReplace(),
+						},
+					},
 					"schema_registry_enabled": schema.BoolAttribute{
 						Optional:            true,
 						Computed:            true,

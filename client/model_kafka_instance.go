@@ -92,6 +92,7 @@ type KubernetesNodeGroupParam struct {
 
 type InstanceFeatureParam struct {
 	WalMode               *string                       `json:"walMode,omitempty"`
+	FipsEnabled           *bool                         `json:"fipsEnabled,omitempty"`
 	Security              *InstanceSecurityParam        `json:"security,omitempty"`
 	InstanceConfigs       []ConfigItemParam             `json:"instanceConfigs,omitempty"`
 	S3Failover            *InstanceFailoverParam        `json:"s3Failover,omitempty"`
@@ -287,6 +288,7 @@ type FileSystemVO struct {
 
 type InstanceFeatureVO struct {
 	WalMode               *string                    `json:"walMode,omitempty"`
+	FipsEnabled           *bool                      `json:"fipsEnabled,omitempty"`
 	Security              *InstanceSecurityConfigVO  `json:"security,omitempty"`
 	S3Failover            *InstanceFailoverVO        `json:"s3Failover,omitempty"`
 	MetricsExporter       *InstanceMetricsExporterVO `json:"metricsExporter,omitempty"`
