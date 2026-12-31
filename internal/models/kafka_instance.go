@@ -433,6 +433,7 @@ func coalesceBoolAttr(apiValue *bool, previous *types.Bool) types.Bool {
 
 type FeaturesModel struct {
 	WalMode               types.String `tfsdk:"wal_mode"`
+	FipsEnabled           types.Bool   `tfsdk:"fips_enabled"`
 	InstanceConfigs       types.Map    `tfsdk:"instance_configs"`
 	Security              types.Object `tfsdk:"security"`
 	MetricsExporter       types.Object `tfsdk:"metrics_exporter"`
@@ -442,6 +443,7 @@ type FeaturesModel struct {
 
 type FeaturesSummaryModel struct {
 	WalMode               types.String `tfsdk:"wal_mode"`
+	FipsEnabled           types.Bool   `tfsdk:"fips_enabled"`
 	InstanceConfigs       types.Map    `tfsdk:"instance_configs"`
 	Security              types.Object `tfsdk:"security"`
 	MetricsExporter       types.Object `tfsdk:"metrics_exporter"`
@@ -964,6 +966,12 @@ func ExpandKafkaInstanceResource(ctx context.Context, instance KafkaInstanceReso
 			request.Features.TableTopic = BuildTableTopicParam(topicModel)
 		}
 
+		// FIPS Mode
+		if !instance.Features.FipsEnabled.IsNull() && !instance.Features.FipsEnabled.IsUnknown() {
+			enabled := instance.Features.FipsEnabled.ValueBool()
+			request.Features.FipsEnabled = &enabled
+		}
+
 		// Schema Registry
 		if !instance.Features.SchemaRegistryEnabled.IsNull() && !instance.Features.SchemaRegistryEnabled.IsUnknown() {
 			enabled := instance.Features.SchemaRegistryEnabled.ValueBool()
@@ -995,6 +1003,7 @@ func ConvertKafkaInstanceModel(resource *KafkaInstanceResourceModel, model *Kafk
 	if resource.Features != nil {
 		features := &FeaturesSummaryModel{
 			WalMode:               resource.Features.WalMode,
+			FipsEnabled:           resource.Features.FipsEnabled,
 			InstanceConfigs:       resource.Features.InstanceConfigs,
 			MetricsExporter:       resource.Features.MetricsExporter,
 			TableTopic:            resource.Features.TableTopic,
@@ -1497,6 +1506,15 @@ func FlattenKafkaInstanceModel(ctx context.Context, instance *client.InstanceVO,
 		} else {
 			resource.Features.TableTopic = topicObject
 		}
+
+		var previousFipsEnabled *types.Bool
+		if previousFeatures != nil {
+			previousFipsEnabled = &previousFeatures.FipsEnabled
+		}
+		resource.Features.FipsEnabled = coalesceBoolAttr(
+			instance.Features.FipsEnabled,
+			previousFipsEnabled,
+		)
 
 		var previousSchemaRegistryEnabled *types.Bool
 		if previousFeatures != nil {
