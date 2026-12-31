@@ -611,7 +611,7 @@ func (r *KafkaInstanceResource) Schema(ctx context.Context, req resource.SchemaR
 					"fips_enabled": schema.BoolAttribute{
 						Optional:            true,
 						Computed:            true,
-						MarkdownDescription: "Whether to deploy the VM instance using verified AWS x86_64 FIPS AMIs. Immutable after creation; changing this value forces instance replacement.",
+						MarkdownDescription: "Whether to enable FIPS mode for the Kafka instance (AWS x86_64 FIPS AMIs for VM/IaaS, or AutoMQ x86_64 FIPS images on a user-provided AWS EKS x86_64 FIPS node pool for K8S). Immutable after creation; changing this value forces instance replacement.",
 						PlanModifiers: []planmodifier.Bool{
 							boolplanmodifier.UseStateForUnknown(),
 							boolplanmodifier.RequiresReplace(),
